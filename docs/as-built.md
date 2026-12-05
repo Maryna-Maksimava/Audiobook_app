@@ -1,13 +1,13 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-05: skeleton steps S1–S4a run: upload of an EPUB → `textprep` worker extracts chapters and sentences → `library` serves them in the manifest; `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
+Kind: area doc. State 2026-12-05: skeleton steps S1–S4a run: upload of an EPUB → `extract` worker → `annotate` worker (rules) → `library` serves chapters and sentences in the manifest; `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
 
 ## 1. What runs
 
-`make up` starts 8 containers from `deploy/compose.yml`:
+`make up` starts 9 containers from `deploy/compose.yml`:
 
 | Container | Image | Role |
 |---|---|---|
@@ -15,7 +15,7 @@ One section per mechanism, with the names used in the code. Terms (outbox, lease
 | `auth`, `library`, `pipeline` | `audiobook-svc` (one image, built from `deploy/Dockerfile.svc`; the command selects the service) | FastAPI services on port 8000, reachable only inside the `internal` network |
 | `postgres` | PostgreSQL 17 | one database `audiobook`, schemas `auth`, `library`, `pipeline` |
 | `rabbitmq` | RabbitMQ 4 | exchange `audiobook.events` |
-| `textprep` | `audiobook-svc` | worker: a loop that asks `pipeline` for `extract` jobs; no port |
+| `extract`, `annotate` | `audiobook-svc` | workers: each is a loop that asks `pipeline` for jobs of its kind; no port |
 | `migrate` | `audiobook-svc` | runs once at start, applies new SQL files, exits |
 
 ```mermaid
@@ -30,10 +30,13 @@ flowchart LR
     lib -->|"files"| vol[("data/blobs")]
     lib -.->|"book.uploaded"| mq{{"rabbitmq"}}
     mq -.->|"book.uploaded"| pipe
-    pipe -.->|"book.extracted, chunk.ready, chunk.failed"| mq
-    mq -.->|"book.extracted, book.extract_failed"| lib
-    tp["textprep"] -->|"claim, heartbeat, complete, fail"| pipe
-    tp -->|"read source, write text.json"| vol
+    pipe -.->|"book.extracted, chapter.annotated, chunk.ready, ..."| mq
+    mq -.->|"book.extracted, chapter.annotated, book.failed"| lib
+    ex["extract"] -->|"claim, heartbeat, complete, fail"| pipe
+    an["annotate"] -->|"claim, heartbeat, complete, fail"| pipe
+    ex -->|"read source, write raw.json"| vol
+    an -->|"read raw.json, write text/n.json"| vol
+    lib -->|"read text/n.json"| vol
     mig["migrate (one-shot)"] -->|"role migrator"| pg
 ```
 
@@ -45,7 +48,7 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 |---|---|
 | `libs/common/src/ab_common/` | code shared by services and workers: `app.py` (app factory), `config.py` (settings from environment), `log.py`, `events.py`, `storage.py`, `migrate.py`, `worker.py` (worker loop) |
 | `services/<name>/src/ab_<name>/` | one Python package per service; `main.py` creates the app, other files hold its endpoints |
-| `workers/textprep/src/ab_textprep/` | `__main__.py` (the `extract` job), `epub.py` (EPUB reader) |
+| `workers/textprep/src/ab_textprep/` | `extract.py` + `epub.py` (worker `extract`), `annotate.py` (worker `annotate`) |
 | `tools/make_test_epub.py` | writes a small Russian EPUB (3 chapters, 80 sentences, dialogue) for tests |
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
@@ -115,14 +118,15 @@ Event catalogue (grows per step):
 | Event | Publisher | Body |
 |---|---|---|
 | `book.uploaded` | `library` | `book_id`, `owner_id`, `file_key`, `file_type`; later `profile` (render profile, D15) |
-| `book.extracted` | `pipeline` | `book_id`, `text_key`, `chunks[]` = `seq`, `chapter`, `first_sentence`, `sentence_count` |
+| `book.extracted` | `pipeline` | `book_id`, `title`, `language`, `chapters[]` = `title` |
+| `chapter.annotated` | `pipeline` | `book_id`, `chapter`, `text_key`, `chunks[]` = `seq`, `chapter`, `first_sentence`, `sentence_count`, `last` (true for the last chapter) |
 | `chunk.ready` | `pipeline` | `book_id`, `seq`, `chapter`, `profile`, `segments[]` as reported by the worker |
 | `chunk.failed` | `pipeline` | `book_id`, `seq`, `chapter`, `first_sentence`, `sentence_count`, `profile`, `error` |
-| `book.extract_failed` | `pipeline` | `book_id`, `error` |
+| `book.failed` | `pipeline` | `book_id`, `stage` (`extract` or `annotate`), `chapter`, `error` |
 
 Consumer (`events.consume`): each service has one durable queue `<service>.events`, bound to the event names it handles. Per message, in one transaction: insert the message id into `inbox`; if the id was new, run the handler. The ack goes to the broker after the commit. A second delivery of the same message finds the id and is skipped. A handler that raises puts the message back after 1 s; there is no dead-letter queue yet, so a message that always fails loops.
 
-Consumers now: `pipeline` handles `book.uploaded`; `library` handles `book.extracted` and `book.extract_failed`. Nobody handles `chunk.ready` and `chunk.failed` yet (S4b).
+Consumers now: `pipeline` handles `book.uploaded`; `library` handles `book.extracted`, `chapter.annotated` and `book.failed`. Nobody handles `chunk.ready` and `chunk.failed` yet (S4b).
 
 ## 6. File storage
 
@@ -131,7 +135,9 @@ Files live in the host directory `data/blobs` (not in Git), mounted in `library`
 | Key | Content |
 |---|---|
 | `books/<book_id>/source.<ext>` | the uploaded file |
-| `books/<book_id>/text.json` | extracted chapters and sentences (§9); written by `textprep`, read by `library`; the key is fixed by `pipeline` in the job |
+| `books/<book_id>/raw.json` | chapters of paragraphs (§9); written by `extract`, read by `annotate` |
+| `books/<book_id>/text/<chapter>.json` | sentences with labels of one chapter (§9); written by `annotate`, read by `library` and later `tts` |
+| `books/<book_id>/annotate-state.json` | reserved for the annotator's memory between chapters; not written yet |
 
 ## 7. Database
 
@@ -162,7 +168,7 @@ A job is one row in `pipeline.job`. Workers are clients: they ask for work over 
 | `POST /jobs/{id}/fail` | `worker`, `error` | 200 + new status (`queued` or `failed`) |
 | `GET /jobs?book_id=` | | debug list |
 
-Life of a job: `queued → leased → done`. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` and `pipeline` publishes `chunk.failed` (or `book.extract_failed`).
+Life of a job: `queued → leased → done`. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` and `pipeline` publishes `chunk.failed` (for `synth`) or `book.failed` (for `extract`, `annotate`).
 
 - Claim = SQL function `claim_job`: picks the first queued row by `priority, created_at` with `FOR UPDATE SKIP LOCKED`, so two workers asking at the same moment get different jobs. It sets the lease and writes a `job_attempt` row.
 - Lease expiry = SQL function `requeue_expired`, called by the sweeper loop in `pipeline` every 2 s. A killed worker loses nothing: its job returns to the queue when the lease runs out (NFR-6).
@@ -173,73 +179,105 @@ What follows a finished job (`jobs.py`, `AFTER`):
 
 | Kind | Worker reports | `pipeline` then |
 |---|---|---|
-| `extract` | `text_key`, `chapters[]` = `{sentences: n}` | cuts chunks of 30 sentences, never across a chapter; inserts one `synth` job per chunk with `priority = seq`; publishes `book.extracted` |
+| `extract` | `raw_key`, `title`, `language`, `chapters[]` = `{title, paragraphs: n}` | publishes `book.extracted`; inserts the `annotate` job for chapter 0 |
+| `annotate` | `text_key`, `sentences` (count) | cuts the chapter into chunks of 30 sentences; inserts one `synth` job per chunk with `priority = seq`; publishes `chapter.annotated`; inserts the `annotate` job for the next chapter |
 | `synth` | `segments[]` (audio key and duration per sentence) | publishes `chunk.ready` |
 
-Job payload for `synth`: `text_key`, `seq`, `chapter`, `first_sentence`, `sentence_count`, `profile`. `job.model_code` (from `profile.model`) selects which `tts` worker may claim it; a job without a model fits any worker of that kind.
+Job payload for `synth`: `text_key` (the chapter file), `seq`, `chapter`, `first_sentence`, `sentence_count`, `profile`. `job.model_code` (from `profile.model`) selects which `tts` worker may claim it; a job without a model fits any worker of that kind.
 
 ```mermaid
 sequenceDiagram
     participant L as library
     participant Q as rabbitmq
     participant P as pipeline
-    participant W as worker
+    participant W as workers
 
     L-->>Q: book.uploaded
     Q-->>P: book.uploaded
     P->>P: insert job extract
     W->>P: claim (kinds: extract)
-    P-->>W: job + payload (file_key, text_key)
+    P-->>W: job + payload (file_key, raw_key)
     loop while working
         W->>P: heartbeat
     end
-    W->>P: complete (chapters)
-    P->>P: chunks + synth jobs, one transaction
+    W->>P: complete (chapter titles)
     P-->>Q: book.extracted
+    loop each chapter, in order
+        W->>P: claim (kinds: annotate)
+        W->>P: complete (sentence count)
+        P->>P: chunks + synth jobs + next annotate job, one transaction
+        P-->>Q: chapter.annotated
+    end
     W->>P: claim (kinds: synth)
     W->>P: complete (segments)
     P-->>Q: chunk.ready
 ```
 
-Worker side: `ab_common.worker.Worker(name, {kind: function})`. The loop claims a job, runs the function, sends a heartbeat every third of the lease from a second thread, then calls `complete`; an exception in the function becomes `fail`. `textprep` uses it; `tts` will.
+Worker side: `ab_common.worker.Worker(name, {kind: function})`. The loop claims a job, runs the function, sends a heartbeat every third of the lease from a second thread, then calls `complete`; an exception in the function becomes `fail`. `extract` and `annotate` use it; `tts` will.
 
 Checked 2026-12-05 with curl as the worker: wrong kind → 204; complete by another worker → 409; chapters of 45 and 10 sentences → chunks 30, 15, 10; a job claimed 3 times without heartbeat → `failed`, `chunk.failed` published; heartbeat extends the lease; all events carry the trace id of the upload request.
 
-## 9. Text extraction and the manifest
+## 9. Text preparation and the manifest
 
-`textprep` handles the job kind `extract` (`workers/textprep`):
+Two worker types prepare the text (D25). Both live in `workers/textprep`, run as separate containers.
+
+### `extract`: file → raw text
+
+Job kind `extract`, one per book (`ab_textprep/extract.py`).
 
 1. Reads the uploaded file from storage. EPUB only; PDF and DOCX raise "not written yet" and the book ends as `failed`.
 2. `epub.py` opens the EPUB (a ZIP), reads the reading order from the package file and chapter titles from the navigation document (EPUB 3) or the NCX file (EPUB 2). One file of the reading order = one chapter. Standard library only.
-3. Splits each paragraph into sentences with the library `razdel` (rule-based, made for Russian, MIT licence).
-4. Dialogue flag: Russian = the paragraph starts with a dash, then every sentence of that paragraph is flagged (the narrator's remark inside the line is flagged too); English = the sentence starts with a quote mark.
-5. Language: from the EPUB metadata if it is `ru` or `en`, else by counting Cyrillic against Latin letters.
-6. Writes `books/<id>/text.json` and reports the sentence count per chapter to `pipeline`.
-
-`text.json`:
+3. Language: from the EPUB metadata if it is `ru` or `en`, else by counting Cyrillic against Latin letters.
+4. Writes `books/<id>/raw.json` and reports title, language and the chapter titles.
 
 ```json
 {"version": 1, "title": "До первого снега", "language": "ru",
- "chapters": [{"title": "Письмо",
-               "sentences": [{"text": "— Это от Миши?", "paragraph": 3, "is_dialogue": true}]}]}
+ "chapters": [{"title": "Письмо", "paragraphs": ["Письмо", "Почтальон пришёл в четверг, …"]}]}
 ```
 
-`library` receives `book.extracted`, reads the file, inserts `chapter` and `segment` rows, sets `book.status = 'ready'` and `book.language`, all in the transaction that records the event in `inbox`. `book.extract_failed` sets `status = 'failed'`.
+### `annotate`: raw text → sentences with labels
 
-Book status: `uploaded` → `ready` (text is stored; audio may still be missing) or `failed`.
+Job kind `annotate`, one per chapter (`ab_textprep/annotate.py`). `pipeline` queues chapter 0 after `extract`, and chapter n+1 when chapter n is done. Reasons for one chapter at a time, in order: the first chapter reaches synthesis without waiting for the book, and a later annotator can pass what it learned to the next chapter through the file `state_key` (`ARCHITECTURE.md` §12).
 
-Manifest, `GET /api/library/books/{id}/manifest` (beta shape, D23):
+This version is a rules script (`annotator: "rules-1"`):
+
+1. Splits each paragraph into sentences with the library `razdel` (rule-based, made for Russian, MIT licence).
+2. Dialogue flag: Russian = the paragraph starts with a dash, then every sentence of that paragraph is flagged (the narrator's remark inside the line is flagged too); English = the sentence starts with a quote mark.
+3. Writes `books/<id>/text/<chapter>.json` and reports the sentence count.
+
+```json
+{"version": 1, "chapter": 1, "annotator": "rules-1",
+ "sentences": [{"text": "— Это от Миши?", "paragraph": 3, "is_dialogue": true, "speaker": null, "emotion": null}]}
+```
+
+`speaker` and `emotion` are in the format and always `null`: nothing fills them yet.
+
+### What `library` stores
+
+| Event | `library` does |
+|---|---|
+| `book.extracted` | inserts the `chapter` rows (titles), sets `book.status = 'ready'` and `book.language` |
+| `chapter.annotated` | reads `text/<chapter>.json`, inserts the `segment` rows, sets `chapter.text_ready` |
+| `book.failed` | sets `book.status = 'failed'` |
+
+Each runs in the transaction that records the event in `inbox`.
+
+Book status: `uploaded` → `ready` (chapter list known; sentences and audio arrive later) or `failed`.
+
+### Manifest
+
+`GET /api/library/books/{id}/manifest` (beta shape, D23):
 
 ```json
 {"book": {"id": "…", "title": "test-book", "status": "ready", "language": "ru"},
- "chapters": [{"position": 0, "title": "Деревня у реки",
+ "chapters": [{"position": 0, "title": "Деревня у реки", "text_ready": true,
                "segments": [{"id": "…", "position": 0, "paragraph": 0, "text": "Деревня у реки",
                              "is_dialogue": false, "emotion": null, "audio": null}]}]}
 ```
 
-`audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; a way to ask only for changes is not designed.
+A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; a way to ask only for changes is not designed.
 
-Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, 36 flagged as dialogue, 4 `synth` jobs queued; a ZIP without EPUB content → 3 attempts, book `failed`; another user gets 404 on the manifest.
+Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30, 9, 12, 4 `synth` jobs queued; a ZIP without EPUB content → 3 attempts, book `failed`; another user gets 404 on the manifest.
 
 ## 10. Differences from the design
 
@@ -249,7 +287,7 @@ Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 
 | gateway checks the token and sets `X-User-Id` | the client sends `X-User-Id` | S5 |
 | rate limit at the gateway | none | hardening phase |
 | object storage with an S3 API, workers use presigned URLs | host directory behind `ab_common.storage`, shared by services and workers | D19, D21, no date |
-| book title | file name; the title inside the EPUB is in `text.json` but not used | no date |
+| book title | file name; the title inside the EPUB is in `book.extracted` but not used | no date |
 | chapter heading | also stored as the first sentence of the chapter (it will be read aloud) | decide with the player |
-| job kinds `extract`, `analyse`, `synth` | `analyse` (emotion labels) is skipped: `synth` is queued right after `extract` | emotion classifier exists |
+| emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |

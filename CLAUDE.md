@@ -12,7 +12,7 @@ Self-hosted app: upload PDF / EPUB / DOCX → server pipeline → multi-voice, e
 - Use the `write-doc` skill before writing or restructuring a doc (kind + dated state line, one owner doc per fact, sentence rules).
 
 ## Layout
-- `libs/common` (`ab_common`: app factory, config, log with trace id, migrate, events, storage), `services/{auth,library,pipeline}` (FastAPI), `workers/` (textprep, tts), `web/` (Vue), `db/migrations/<schema>/NNNN_*.sql`, `deploy/` (compose, nginx, postgres init).
+- `libs/common` (`ab_common`: app factory, config, log with trace id, migrate, events, storage), `services/{auth,library,pipeline}` (FastAPI), `workers/textprep` (two worker programs: `extract`, `annotate`), `workers/tts` (not written), `web/` (Vue), `db/migrations/<schema>/NNNN_*.sql`, `deploy/` (compose, nginx, postgres init).
 - No ORM: psycopg 3 + raw SQL (D13). A service touches only its own schema; cross-service data goes by event (outbox → RabbitMQ → inbox).
 
 ## Run

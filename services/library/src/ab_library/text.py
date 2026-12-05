@@ -20,26 +20,35 @@ def _load(key: str) -> dict:
 
 
 async def on_book_extracted(c, p: dict) -> None:
-    doc = await asyncio.to_thread(_load, p["text_key"])
+    """The chapter list is known; sentences follow per chapter."""
     book = await (await c.execute(
         "update book set status = 'ready', language = %s where id = %s returning id",
-        (doc["language"], p["book_id"]))).fetchone()
+        (p["language"], p["book_id"]))).fetchone()
     if not book:            # deleted while extracting
         return
-    n = 0
     async with c.cursor() as cur:
-        for pos, ch in enumerate(doc["chapters"]):
-            await cur.execute("insert into chapter (book_id, position, title) values (%s, %s, %s) returning id",
-                              (p["book_id"], pos, ch["title"]))
-            chapter_id = (await cur.fetchone())["id"]
-            await cur.executemany(
-                "insert into segment (chapter_id, position, paragraph, content, is_dialogue) values (%s, %s, %s, %s, %s)",
-                [(chapter_id, i, s["paragraph"], s["text"], s["is_dialogue"]) for i, s in enumerate(ch["sentences"])])
-            n += len(ch["sentences"])
-    lg.info("book %s: stored %d chapters, %d sentences", p["book_id"], len(doc["chapters"]), n)
+        await cur.executemany("insert into chapter (book_id, position, title) values (%s, %s, %s)",
+                              [(p["book_id"], pos, ch["title"]) for pos, ch in enumerate(p["chapters"])])
+    lg.info("book %s: %d chapters", p["book_id"], len(p["chapters"]))
 
 
-async def on_book_extract_failed(c, p: dict) -> None:
+async def on_chapter_annotated(c, p: dict) -> None:
+    chapter = await (await c.execute(
+        "update chapter set text_ready = true where book_id = %s and position = %s returning id",
+        (p["book_id"], p["chapter"]))).fetchone()
+    if not chapter:
+        return
+    doc = await asyncio.to_thread(_load, p["text_key"])
+    async with c.cursor() as cur:
+        await cur.executemany(
+            "insert into segment (chapter_id, position, paragraph, content, is_dialogue, emotion) "
+            "values (%s, %s, %s, %s, %s, %s)",
+            [(chapter["id"], i, s["paragraph"], s["text"], s["is_dialogue"], s.get("emotion"))
+             for i, s in enumerate(doc["sentences"])])
+    lg.info("book %s chapter %d: stored %d sentences", p["book_id"], p["chapter"], len(doc["sentences"]))
+
+
+async def on_book_failed(c, p: dict) -> None:
     await c.execute("update book set status = 'failed' where id = %s", (p["book_id"],))
 
 
@@ -53,13 +62,17 @@ async def manifest(request: Request, book_id: uuid.UUID, user: UserId):
         if not book:
             raise HTTPException(404, "no such book")
         rows = await (await c.execute(
-            "select c.position as chapter, c.title, s.id, s.position, s.paragraph, s.content, s.is_dialogue, s.emotion "
-            "from chapter c join segment s on s.chapter_id = c.id "
+            "select c.position as chapter, c.title, c.text_ready, s.id, s.position, s.paragraph, s.content, "
+            "s.is_dialogue, s.emotion "
+            "from chapter c left join segment s on s.chapter_id = c.id "
             "where c.book_id = %s order by c.position, s.position", (book_id,))).fetchall()
     chapters: list[dict] = []
     for r in rows:
         if not chapters or chapters[-1]["position"] != r["chapter"]:
-            chapters.append({"position": r["chapter"], "title": r["title"], "segments": []})
+            chapters.append({"position": r["chapter"], "title": r["title"], "text_ready": r["text_ready"],
+                             "segments": []})
+        if r["id"] is None:     # chapter without sentences yet
+            continue
         chapters[-1]["segments"].append({
             "id": r["id"], "position": r["position"], "paragraph": r["paragraph"], "text": r["content"],
             "is_dialogue": r["is_dialogue"], "emotion": r["emotion"], "audio": None})

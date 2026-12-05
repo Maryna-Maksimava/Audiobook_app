@@ -21,8 +21,9 @@ Everything still runs on **one machine** with one `docker compose up`.
 | `auth` | HTTP service | schema `auth` | Google + anonymous sign-in, issues tokens, answers "who is this request from" |
 | `library` | HTTP service | schema `library` | upload, books, chapters, sentences, voices, settings, playback position, manifest for the player |
 | `pipeline` | HTTP service | schema `pipeline` | job queue + stage orchestration; later usage limits |
-| `textprep` | worker (CPU) | nothing | extract text, normalise, split to sentences, dialogue flag, emotion label |
-| `tts` | worker (GPU) | nothing | sentences → audio (AAC) + durations; one process per TTS model |
+| `extract` | worker (CPU) | nothing | file → raw text: chapters of paragraphs, no interpretation |
+| `annotate` | worker (CPU now; GPU when it uses an LLM, §12) | nothing | raw text → sentences with labels (dialogue, later speaker and emotion), chapter by chapter. Now a rules script |
+| `tts` | worker (GPU) | nothing | annotated sentences → audio (AAC) + durations; one process per TTS model |
 | `web` | static files, served by the gateway | nothing | Vue app in the browser; player, library, upload |
 
 Workers are not servers. They ask `pipeline` for a job, do it, report the result. They have no DB access. Files: D21 (the diagram below still shows presigned URLs, the later variant).
@@ -73,7 +74,7 @@ flowchart LR
     end
 
     subgraph wrk["workers"]
-        tp["textprep (CPU)"]
+        tp["extract, annotate (CPU)"]
         tts["tts (GPU)<br/>1 process per model"]
     end
 
@@ -170,7 +171,7 @@ sequenceDiagram
     G->>S: forward
 ```
 
-Job kinds: `extract` = pipeline stages 1–3 for the whole book (seconds, CPU). `analyse` = stage 4 per chunk. `synth` = stages 5–6 per chunk.
+Job kinds (D25; the diagram above still shows the earlier two-worker flow, the current one is in `as-built.md` §8–9): `extract` = file → raw text, once per book. `annotate` = raw text → sentences + labels, one job per chapter, in chapter order. `synth` = sentences → audio, one job per chunk.
 
 ## 6. Job life cycle
 
@@ -206,7 +207,7 @@ flowchart TB
             auth["auth"]
             lib["library"]
             pipe["pipeline"]
-            tp["textprep"]
+            tp["extract, annotate"]
             tts["tts-&lt;model&gt; (GPU)"]
             pg[("postgres<br/>volume: pgdata")]
             mq{{"rabbitmq<br/>volume: mqdata"}}
@@ -228,7 +229,7 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 
 | Requirement | Covered by |
 |---|---|
-| ≥ 3 business services | `auth`, `library`, `pipeline` (+ 2 workers) |
+| ≥ 3 business services | `auth`, `library`, `pipeline` (+ 3 worker types) |
 | Decomposition rationale | §1, §4 |
 | Contracts OpenAPI / AsyncAPI | phase 2: one OpenAPI file per service, one AsyncAPI file for events |
 | Own DB or schema per service | one schema + one DB role per service |
@@ -266,6 +267,7 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D22 | The first `tts` worker runs as a host process (uv venv), not as a container: Docker on the dev PC has no NVIDIA runtime. It calls `pipeline` through the gateway |
 | D23 | The Vue app in `web/` is written by a separate design session (UX, appearance). The HTTP API is beta until then: it may change, no versioning yet |
 | D24 | Large results travel as files: a worker writes the file (`books/<id>/text.json`), the event carries the key, the consumer reads the file. `pipeline` cuts chunks (30 sentences, never across a chapter) from the sentence counts in the `extract` result |
+| D25 | Three worker types, one per stage: `extract` (file → raw text), `annotate` (raw text → sentences + labels), `tts` (annotated text → audio). `annotate` is a rules script now; its job contract is made for an LLM annotator later (§12): one chapter per job, chapters in order, a state file carried from chapter to chapter. Replaces the single `textprep` worker and the per-chunk `analyse` job |
 
 ## 10. Open (not blocking the diagrams)
 
@@ -280,3 +282,28 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | Google sign-in only | Google + anonymous guest; e-mail later | D6 |
 | At least 2 backend services | 3 services + 2 workers | Microservices course |
 | Self-hosted only, no public service | same for the demo; job protocol allows a user-run worker later | D8 |
+
+## 12. Later: LLM annotation and character voices (not started)
+
+Idea (owner, 2026-12-05): a small LLM prepares the text instead of the rules script. It splits the text into units for synthesis, marks who speaks each line, and keeps a list of the characters of the book, so each character can get its own voice.
+
+What is already in place for it (D25):
+
+| Piece | Now | With the LLM annotator |
+|---|---|---|
+| worker type `annotate` | rules: sentence split, dialogue flag | same job kind, other worker program; may run on the second GPU |
+| one job per chapter, in order | keeps the first chapter ready early | time to first audio (NFR-1) does not wait for the whole book |
+| `state_key` in the job (`books/<id>/annotate-state.json`) | not used | character list and what is known about them, read and rewritten per chapter |
+| `speaker`, `emotion` fields in `text/<chapter>.json` | `null` | filled |
+| `annotator` field in the file | `rules-1` | model name + prompt version, so results can be compared |
+
+To design when this starts:
+
+| Question | Note |
+|---|---|
+| Which model, on which GPU, next to the `tts` model | 3080 Ti holds Qwen3-TTS 1.7B (5.3 GB); the 3080 10 GB is free |
+| Character tables in `library` (character, alias, voice per character) and the event that carries them | `DB.md` has only narrator and dialogue voice per book; BA scope lists per-character voices as out of scope |
+| A character recognised late (chapter 5 shows who spoke in chapter 2) | re-annotate and re-render, or accept |
+| Fallback when the LLM output is not valid | the rules annotator for that chapter |
+| Relation to the emotion classifier (BA US-07, US-21) | the classifier comparison (rules, TF-IDF, RuBERT, LLM) can run inside `annotate`; the BA metric stays macro-F1 on the hand-labelled set |
+| Synthesis unit | now sentence; the LLM may propose longer units (`gpu_bench/results/REPORT.md` Q4, Q6) |

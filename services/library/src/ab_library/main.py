@@ -4,5 +4,6 @@ from . import books, text
 
 app = create_app("library", routers=[books.router, text.router], outbox=True, consume={
     "book.extracted": text.on_book_extracted,
-    "book.extract_failed": text.on_book_extract_failed,
+    "chapter.annotated": text.on_chapter_annotated,
+    "book.failed": text.on_book_failed,
 })
