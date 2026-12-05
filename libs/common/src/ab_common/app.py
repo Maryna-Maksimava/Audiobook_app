@@ -1,4 +1,5 @@
 """FastAPI app factory shared by the services: db pool, trace id, /health."""
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -7,12 +8,14 @@ from fastapi import FastAPI, Request, Response
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from . import config, log
+from . import config, events, log
+from .storage import Storage
 
 TRACE_HEADER = "X-Request-Id"
 
 
-def create_app(service: str) -> FastAPI:
+def create_app(service: str, *, routers=(), outbox: bool = False) -> FastAPI:
+    """outbox=True: run the relay loop that publishes this schema's outbox rows."""
     cfg = config.load(service)
     log.setup(service, cfg.log_level)
     lg = logging.getLogger(service)
@@ -24,8 +27,12 @@ def create_app(service: str) -> FastAPI:
         await pool.open(wait=True, timeout=30)
         app.state.db = pool
         app.state.cfg = cfg
+        app.state.storage = Storage(cfg.blob_dir) if cfg.blob_dir else None
+        relay = asyncio.create_task(events.relay(pool, cfg.amqp_url)) if outbox else None
         lg.info("started")
         yield
+        if relay:
+            relay.cancel()
         await pool.close()
 
     app = FastAPI(title=service, lifespan=lifespan)
@@ -52,4 +59,6 @@ def create_app(service: str) -> FastAPI:
             response.status_code = 503
             return {"service": service, "status": "degraded", "db": str(e)}
 
+    for r in routers:
+        app.include_router(r)
     return app

@@ -1,3 +1,5 @@
 from ab_common.app import create_app
 
-app = create_app("library")
+from . import books
+
+app = create_app("library", routers=[books.router], outbox=True)

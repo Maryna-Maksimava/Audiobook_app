@@ -9,6 +9,7 @@ class Settings:
     db_dsn: str
     amqp_url: str
     log_level: str
+    blob_dir: str
 
 
 def load(service: str) -> Settings:
@@ -17,4 +18,5 @@ def load(service: str) -> Settings:
         db_dsn=os.environ["DB_DSN"],
         amqp_url=os.environ.get("AMQP_URL", ""),
         log_level=os.environ.get("LOG_LEVEL", "INFO"),
+        blob_dir=os.environ.get("BLOB_DIR", ""),
     )

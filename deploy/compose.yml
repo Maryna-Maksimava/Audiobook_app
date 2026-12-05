@@ -6,6 +6,12 @@ x-svc: &svc
   build: { context: .., dockerfile: deploy/Dockerfile.svc }
   networks: [internal]
   restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=2)"]
+    interval: 3s
+    start_period: 20s
+    start_interval: 1s
+    retries: 5
   depends_on:
     migrate: { condition: service_completed_successfully }
     rabbitmq: { condition: service_healthy }
@@ -71,6 +77,8 @@ services:
     environment:
       DB_DSN: postgresql://library_app:${LIBRARY_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
+      BLOB_DIR: /data/blobs
+    volumes: ["blobs:/data/blobs"]
 
   pipeline:
     <<: *svc
@@ -86,3 +94,4 @@ networks:
 volumes:
   pgdata: {}
   mqdata: {}
+  blobs: {}
