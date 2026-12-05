@@ -1,14 +1,18 @@
+export HOST_UID := $(shell id -u)
+export HOST_GID := $(shell id -g)
 DC = docker compose --env-file deploy/.env -f deploy/compose.yml
 
 deploy/.env:
 	cp deploy/.env.example $@
 
 up: deploy/.env
+	@mkdir -p data/blobs
 	$(DC) up --build -d --wait
 down:
 	$(DC) down
 wipe:
 	$(DC) down -v
+	rm -rf data/blobs
 ps:
 	$(DC) ps
 logs:

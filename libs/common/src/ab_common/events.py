@@ -55,3 +55,47 @@ async def relay(pool, amqp_url: str, idle_s: float = 0.5) -> None:
         except Exception as e:
             lg.warning("relay: %s; retry in 2 s", e)
             await asyncio.sleep(2)
+
+
+async def consume(pool, amqp_url: str, queue: str, handlers: dict) -> None:
+    """One durable queue per service, bound to the topics it handles.
+
+    Per message, one transaction: insert the event id into `inbox`; if it was new, run the handler.
+    The ack is sent after the commit, so a crash in between redelivers and the inbox row skips it.
+    A handler that raises: the message goes back to the queue after 1 s (no dead-letter queue yet).
+    """
+    while True:
+        try:
+            mq = await aio_pika.connect_robust(amqp_url)
+            async with mq:
+                ch = await mq.channel()
+                await ch.set_qos(prefetch_count=10)
+                ex = await ch.declare_exchange(EXCHANGE, aio_pika.ExchangeType.TOPIC, durable=True)
+                q = await ch.declare_queue(queue, durable=True)
+                for topic in handlers:
+                    await q.bind(ex, topic)
+                async with q.iterator() as it:
+                    async for m in it:
+                        tok = log.trace_id.set(str((m.headers or {}).get("trace_id", "-")))
+                        try:
+                            async with pool.connection() as c:
+                                cur = await c.execute(
+                                    "insert into inbox (event_id) values (%s) on conflict do nothing",
+                                    (m.message_id,))
+                                if cur.rowcount:
+                                    await handlers[m.routing_key](c, json.loads(m.body))
+                                    lg.info("handled %s %s", m.routing_key, m.message_id)
+                                else:
+                                    lg.info("duplicate %s %s skipped", m.routing_key, m.message_id)
+                            await m.ack()
+                        except Exception:
+                            lg.exception("handler failed: %s %s", m.routing_key, m.message_id)
+                            await asyncio.sleep(1)
+                            await m.nack(requeue=True)
+                        finally:
+                            log.trace_id.reset(tok)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            lg.warning("consume: %s; retry in 2 s", e)
+            await asyncio.sleep(2)

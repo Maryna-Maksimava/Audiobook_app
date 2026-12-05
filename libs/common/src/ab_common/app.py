@@ -1,4 +1,4 @@
-"""FastAPI app factory shared by the services: db pool, trace id, /health."""
+"""FastAPI app factory shared by the services: db pool, trace id, /health, event loops."""
 import asyncio
 import logging
 import uuid
@@ -14,8 +14,12 @@ from .storage import Storage
 TRACE_HEADER = "X-Request-Id"
 
 
-def create_app(service: str, *, routers=(), outbox: bool = False) -> FastAPI:
-    """outbox=True: run the relay loop that publishes this schema's outbox rows."""
+def create_app(service: str, *, routers=(), outbox: bool = False, consume: dict | None = None,
+               tasks=()) -> FastAPI:
+    """outbox:  run the relay loop that publishes this schema's outbox rows.
+    consume: {topic: async handler(conn, payload)}; queue `<service>.events`, dedupe by inbox.
+    tasks:   async functions (app) -> None, run for the life of the process (sweepers).
+    """
     cfg = config.load(service)
     log.setup(service, cfg.log_level)
     lg = logging.getLogger(service)
@@ -28,11 +32,16 @@ def create_app(service: str, *, routers=(), outbox: bool = False) -> FastAPI:
         app.state.db = pool
         app.state.cfg = cfg
         app.state.storage = Storage(cfg.blob_dir) if cfg.blob_dir else None
-        relay = asyncio.create_task(events.relay(pool, cfg.amqp_url)) if outbox else None
+        bg = []
+        if outbox:
+            bg.append(asyncio.create_task(events.relay(pool, cfg.amqp_url)))
+        if consume:
+            bg.append(asyncio.create_task(events.consume(pool, cfg.amqp_url, f"{service}.events", consume)))
+        bg += [asyncio.create_task(t(app)) for t in tasks]
         lg.info("started")
         yield
-        if relay:
-            relay.cancel()
+        for t in bg:
+            t.cancel()
         await pool.close()
 
     app = FastAPI(title=service, lifespan=lifespan)

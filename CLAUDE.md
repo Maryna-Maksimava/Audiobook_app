@@ -17,6 +17,7 @@ Self-hosted app: upload PDF / EPUB / DOCX → server pipeline → multi-voice, e
 
 ## Run
 - `make up` (build + start, waits for healthy), `make health`, `make logs`, `make wipe` (drops volumes; needed after a change of `deploy/postgres/init.sh`).
+- Files: `data/blobs/` on the host (not in Git), shared by `library` and the workers.
 - Gateway on `:8090` (`GATEWAY_PORT` in `deploy/.env`); host ports 8080 and 5432 are taken on the dev PC.
 
 ## Working rules

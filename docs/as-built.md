@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-05: skeleton steps S1 and S2 run (gateway, three services, upload, `book.uploaded` event). No workers, no sign-in, no web page yet.
+Kind: area doc. State 2026-12-05: skeleton steps S1–S3 run (gateway, three services, upload, job queue with the worker protocol). The protocol was exercised with curl; no worker program, no sign-in, no web page yet.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -26,8 +26,11 @@ flowchart LR
     auth -->|"role auth_app"| pg[("postgres")]
     lib -->|"role library_app"| pg
     pipe -->|"role pipeline_app"| pg
-    lib -->|"files"| vol[("volume blobs")]
-    lib -.->|"publish book.uploaded"| mq{{"rabbitmq"}}
+    lib -->|"files"| vol[("data/blobs")]
+    lib -.->|"book.uploaded"| mq{{"rabbitmq"}}
+    mq -.->|"book.uploaded"| pipe
+    pipe -.->|"book.extracted, chunk.ready, chunk.failed"| mq
+    w["worker (curl for now)"] -->|"claim, heartbeat, complete, fail"| gw
     mig["migrate (one-shot)"] -->|"role migrator"| pg
 ```
 
@@ -42,7 +45,7 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
 
-A service is created by `create_app("<name>", routers=[...], outbox=True|False)`. The factory gives every service the same four things: a DB connection pool, the trace id middleware, `/health`, and (with `outbox=True`) the event relay loop.
+A service is created by `create_app("<name>", routers=[...], outbox=True|False)`. The factory gives every service a DB connection pool, the trace id middleware and `/health`. Options: `outbox=True` starts the event relay loop, `consume={topic: handler}` starts the event consumer, `tasks=[...]` starts background loops (the lease sweeper in `pipeline`).
 
 ## 3. Path of a request
 
@@ -105,17 +108,24 @@ Event catalogue (grows per step):
 
 | Event | Publisher | Body |
 |---|---|---|
-| `book.uploaded` | `library` | `book_id`, `owner_id`, `file_key`, `file_type` |
+| `book.uploaded` | `library` | `book_id`, `owner_id`, `file_key`, `file_type`; later `profile` (render profile, D15) |
+| `book.extracted` | `pipeline` | `book_id`, `text_key`, `chunks[]` = `seq`, `chapter`, `first_sentence`, `sentence_count` |
+| `chunk.ready` | `pipeline` | `book_id`, `seq`, `chapter`, `profile`, `segments[]` as reported by the worker |
+| `chunk.failed` | `pipeline` | `book_id`, `seq`, `chapter`, `first_sentence`, `sentence_count`, `profile`, `error` |
+| `book.extract_failed` | `pipeline` | `book_id`, `error` |
 
-Consumer side (queue per service, `inbox` table for dedupe): tables exist, code not written (S3).
+Consumer (`events.consume`): each service has one durable queue `<service>.events`, bound to the event names it handles. Per message, in one transaction: insert the message id into `inbox`; if the id was new, run the handler. The ack goes to the broker after the commit. A second delivery of the same message finds the id and is skipped. A handler that raises puts the message back after 1 s; there is no dead-letter queue yet, so a message that always fails loops.
+
+Consumers now: `pipeline` handles `book.uploaded`. Nobody handles the `pipeline` events yet (S4a: `library`).
 
 ## 6. File storage
 
-Files live in the Docker volume `blobs`, mounted in `library` at `/data/blobs` (D19). Code uses only `ab_common.storage.Storage`: `put(key, stream, max_bytes)`, `open(key)`, `delete(key)`, `delete_prefix(prefix)`. `put` writes `<name>.part` and renames it, so a reader never sees half a file.
+Files live in the host directory `data/blobs` (not in Git), mounted in `library` at `/data/blobs` (D19). A host directory, not a Docker volume, because the `tts` worker runs on the host (D22) and uses the same files (D21). The service containers run with the developer's user id so the files are not owned by root. Code uses only `ab_common.storage.Storage`: `put(key, stream, max_bytes)`, `open(key)`, `delete(key)`, `delete_prefix(prefix)`. `put` writes `<name>.part` and renames it, so a reader never sees half a file.
 
 | Key | Content |
 |---|---|
 | `books/<book_id>/source.<ext>` | the uploaded file |
+| `books/<book_id>/text.json` | extracted chapters and sentences; written by `textprep` (S4a), the key is fixed by `pipeline` in the job |
 
 ## 7. Database
 
@@ -130,15 +140,70 @@ Tables now:
 |---|---|
 | `auth` | `outbox` |
 | `library` | `book`, `outbox`, `inbox` |
-| `pipeline` | `outbox`, `inbox` |
+| `pipeline` | `chunk`, `job`, `job_attempt`, `outbox`, `inbox`; functions `claim_job`, `requeue_expired` |
 
 `library.book` is the skeleton version: `file_type` and `status` are text columns with a CHECK, not the reference tables of `DB.md` §3 (`DB.md` §7 point 2 is open).
 
-## 8. Differences from the design
+## 8. Job queue and worker protocol (`pipeline`)
+
+A job is one row in `pipeline.job`. Workers are clients: they ask for work over HTTP, there is no connection from `pipeline` to a worker.
+
+| Endpoint (under `/api/pipeline`) | Body | Answer |
+|---|---|---|
+| `POST /jobs/claim` | `worker` (name), `kinds[]`, `models[]`, `lease_s` (default 60) | 200 + job (`id`, `kind`, `book_id`, `attempts`, `lease_until`, `payload`), or 204 when nothing fits |
+| `POST /jobs/{id}/heartbeat` | `worker`, `lease_s` | 200 + new `lease_until`; 409 = lease lost, the worker must stop |
+| `POST /jobs/{id}/complete` | `worker`, `result` | 200; 409 = lease lost, result dropped; 422 = result has the wrong shape, job stays leased |
+| `POST /jobs/{id}/fail` | `worker`, `error` | 200 + new status (`queued` or `failed`) |
+| `GET /jobs?book_id=` | | debug list |
+
+Life of a job: `queued → leased → done`. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` and `pipeline` publishes `chunk.failed` (or `book.extract_failed`).
+
+- Claim = SQL function `claim_job`: picks the first queued row by `priority, created_at` with `FOR UPDATE SKIP LOCKED`, so two workers asking at the same moment get different jobs. It sets the lease and writes a `job_attempt` row.
+- Lease expiry = SQL function `requeue_expired`, called by the sweeper loop in `pipeline` every 2 s. A killed worker loses nothing: its job returns to the queue when the lease runs out (NFR-6).
+- `job_attempt` keeps one row per try (`done`, `failed`, `expired`): the history for speed statistics.
+- `complete` runs in one transaction: job → `done`, attempt closed, follow-up jobs inserted, event written to the outbox.
+
+What follows a finished job (`jobs.py`, `AFTER`):
+
+| Kind | Worker reports | `pipeline` then |
+|---|---|---|
+| `extract` | `text_key`, `chapters[]` = `{sentences: n}` | cuts chunks of 30 sentences, never across a chapter; inserts one `synth` job per chunk with `priority = seq`; publishes `book.extracted` |
+| `synth` | `segments[]` (audio key and duration per sentence) | publishes `chunk.ready` |
+
+Job payload for `synth`: `text_key`, `seq`, `chapter`, `first_sentence`, `sentence_count`, `profile`. `job.model_code` (from `profile.model`) selects which `tts` worker may claim it; a job without a model fits any worker of that kind.
+
+```mermaid
+sequenceDiagram
+    participant L as library
+    participant Q as rabbitmq
+    participant P as pipeline
+    participant W as worker
+
+    L-->>Q: book.uploaded
+    Q-->>P: book.uploaded
+    P->>P: insert job extract
+    W->>P: claim (kinds: extract)
+    P-->>W: job + payload (file_key, text_key)
+    loop while working
+        W->>P: heartbeat
+    end
+    W->>P: complete (chapters)
+    P->>P: chunks + synth jobs, one transaction
+    P-->>Q: book.extracted
+    W->>P: claim (kinds: synth)
+    W->>P: complete (segments)
+    P-->>Q: chunk.ready
+```
+
+Checked 2026-12-05 with curl as the worker: wrong kind → 204; complete by another worker → 409; chapters of 45 and 10 sentences → chunks 30, 15, 10; a job claimed 3 times without heartbeat → `failed`, `chunk.failed` published; heartbeat extends the lease; all events carry the trace id of the upload request.
+
+## 9. Differences from the design
 
 | `ARCHITECTURE.md` | Now | Until |
 |---|---|---|
 | HTTPS at the gateway | HTTP | hardening phase |
 | gateway checks the token and sets `X-User-Id` | the client sends `X-User-Id` | S5 |
 | rate limit at the gateway | none | hardening phase |
-| object storage with an S3 API | Docker volume behind `ab_common.storage` | D19, no date |
+| object storage with an S3 API, workers use presigned URLs | host directory behind `ab_common.storage`, shared by services and workers | D19, D21, no date |
+| job kinds `extract`, `analyse`, `synth` | `analyse` (emotion labels) is skipped: `synth` is queued right after `extract` | emotion classifier exists |
+| workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |

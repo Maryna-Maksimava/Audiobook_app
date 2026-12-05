@@ -25,7 +25,7 @@ Everything still runs on **one machine** with one `docker compose up`.
 | `tts` | worker (GPU) | nothing | sentences → audio (AAC) + durations; one process per TTS model |
 | `web` | static files, served by the gateway | nothing | Vue app in the browser; player, library, upload |
 
-Workers are not servers. They ask `pipeline` for a job, do it, report the result. They have no DB access.
+Workers are not servers. They ask `pipeline` for a job, do it, report the result. They have no DB access. Files: D21 (the diagram below still shows presigned URLs, the later variant).
 
 ### Off the shelf
 
@@ -262,6 +262,10 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D18 | No fake `tts`: the skeleton runs a real GPU worker built on the `gpu_bench/adapters` interface. `textprep` starts simple (plain split), real extraction later |
 | D19 | Storage for now = one Docker volume (`blobs`), no S3 server. Code reaches it only through `ab_common.storage` (`put / open / delete`), nginx serves audio from it (D14), workers get and put blobs over HTTP through job URLs given by `pipeline` (keeps D8). S3 backend can be added behind the same interface |
 | D20 | First `tts` worker model = Qwen3-TTS 1.7B (instruct emotion, RTF 0.33, 5.3 GB; `gpu_bench/results/qwen3-tts.md`). No Russian preset voice: accepted for the skeleton. Final model choice waits for the listening ranking |
+| D21 | Workers reach files through the same `ab_common.storage` class as the services; now it is a shared directory (`data/blobs` on the host). Replaces the "job URLs over HTTP" part of D19. A worker on another PC (D8) needs a second backend of that class (HTTP or S3), not a change of worker code |
+| D22 | The first `tts` worker runs as a host process (uv venv), not as a container: Docker on the dev PC has no NVIDIA runtime. It calls `pipeline` through the gateway |
+| D23 | The Vue app in `web/` is written by a separate design session (UX, appearance). The HTTP API is beta until then: it may change, no versioning yet |
+| D24 | Large results travel as files: a worker writes the file (`books/<id>/text.json`), the event carries the key, the consumer reads the file. `pipeline` cuts chunks (30 sentences, never across a chapter) from the sentence counts in the `extract` result |
 
 ## 10. Open (not blocking the diagrams)
 
