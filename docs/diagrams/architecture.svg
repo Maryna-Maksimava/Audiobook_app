@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900"
+     font-family="Inter, 'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#334155"/>
+    </marker>
+    <marker id="ahe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#e11d48"/>
+    </marker>
+  </defs>
+  <style>
+    .t-title { font-size: 34px; font-weight: 700; fill: #0f172a; }
+    .t-sub   { font-size: 17px; fill: #475569; }
+    .t-card  { font-size: 26px; font-weight: 700; fill: #ffffff; }
+    .t-body  { font-size: 16px; fill: #0f172a; }
+    .t-lbl   { font-size: 14px; fill: #334155; }
+    .t-small { font-size: 13px; fill: #475569; }
+    .t-infra { font-size: 20px; font-weight: 700; fill: #0f172a; }
+    .t-mono  { font-family: 'DejaVu Sans Mono', 'Liberation Mono', Menlo, Consolas, monospace; }
+    .t-badge { font-size: 13px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+    .mid     { text-anchor: middle; }
+    .end     { text-anchor: end; }
+    .sync    { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#ah); }
+    .event   { stroke: #e11d48; stroke-width: 2; fill: none; stroke-dasharray: 6 5; marker-end: url(#ahe); }
+    .both    { marker-start: url(#ahe); }
+    .badge   { fill: #0f172a; }
+    .card    { fill: #ffffff; }
+    .frame   { fill: none; stroke-width: 2; }
+    .dot     { fill: #64748b; }
+  </style>
+
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <!-- title -->
+  <text class="t-title" x="60" y="62">Audiobook app: service architecture</text>
+  <text class="t-sub" x="60" y="92">3 business services · one schema per service · API gateway · event bus · pull workers</text>
+
+  <!-- card fills (under the PostgreSQL band) -->
+  <rect class="card" x="330"  y="260" width="250" height="340" rx="12"/>
+  <rect class="card" x="620"  y="260" width="250" height="340" rx="12"/>
+  <rect class="card" x="1290" y="260" width="250" height="340" rx="12"/>
+
+  <!-- PostgreSQL band, runs through all three services -->
+  <rect x="60" y="478" width="1480" height="110" rx="10" fill="#e2e8f0"/>
+  <text class="t-infra" x="80" y="520">PostgreSQL</text>
+  <text class="t-lbl" x="80" y="544">one instance</text>
+  <text class="t-lbl" x="80" y="564">schema + role per service</text>
+  <text class="t-lbl mid" x="1080" y="538">no cross-schema access</text>
+
+  <!-- client -->
+  <rect x="60" y="130" width="180" height="80" rx="12" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+  <text class="t-infra mid" x="150" y="165">Web app / PWA</text>
+  <text class="t-lbl mid" x="150" y="189">Vue · browser, phone</text>
+  <path class="sync" d="M240 170H328"/>
+  <text class="t-lbl mid" x="284" y="160">HTTPS</text>
+
+  <!-- gateway -->
+  <rect x="330" y="130" width="1210" height="80" rx="12" fill="#1e293b"/>
+  <text x="352" y="166" font-size="26" font-weight="700" fill="#ffffff">nginx</text>
+  <text x="352" y="191" font-size="15" fill="#cbd5e1">API gateway</text>
+  <g font-size="15" fill="#f1f5f9" text-anchor="middle">
+    <rect x="500"  y="153" width="56"  height="34" rx="17" fill="#334155"/><text x="528"  y="175">TLS</text>
+    <rect x="568"  y="153" width="150" height="34" rx="17" fill="#334155"/><text x="643"  y="175">routing by path</text>
+    <rect x="730"  y="153" width="112" height="34" rx="17" fill="#334155"/><text x="786"  y="175">auth check</text>
+    <rect x="854"  y="153" width="104" height="34" rx="17" fill="#334155"/><text x="906"  y="175">rate limit</text>
+    <rect x="970"  y="153" width="112" height="34" rx="17" fill="#334155"/><text x="1026" y="175">request id</text>
+    <rect x="1094" y="153" width="150" height="34" rx="17" fill="#334155"/><text x="1169" y="175">serves web files</text>
+  </g>
+
+  <!-- gateway -> services / storage -->
+  <path class="sync" d="M455 210V258"/>
+  <text class="t-lbl" x="467" y="240">verify token</text>
+  <path class="sync" d="M745 210V258"/>
+  <circle class="badge" cx="723" cy="235" r="11"/><text class="t-badge" x="723" y="239.5">1</text>
+  <text class="t-lbl" x="757" y="240">REST</text>
+  <path class="sync" d="M1070 210V258"/>
+  <circle class="badge" cx="1048" cy="235" r="11"/><text class="t-badge" x="1048" y="239.5">6</text>
+  <text class="t-lbl" x="1082" y="240">audio (range)</text>
+  <path class="sync" d="M1415 210V258"/>
+  <text class="t-lbl" x="1427" y="240">REST</text>
+
+  <!-- service: auth -->
+  <g>
+    <path d="M330 272a12 12 0 0 1 12-12h226a12 12 0 0 1 12 12v40h-250z" fill="#2563eb"/>
+    <rect class="frame" x="330" y="260" width="250" height="340" rx="12" stroke="#2563eb"/>
+    <text class="t-card" x="350" y="296">auth</text>
+    <circle class="dot" cx="350" cy="345" r="3"/><text class="t-body" x="362" y="351">sign-in: Google, guest</text>
+    <circle class="dot" cx="350" cy="375" r="3"/><text class="t-body" x="362" y="381">issues JWT</text>
+    <circle class="dot" cx="350" cy="405" r="3"/><text class="t-body" x="362" y="411">token check for nginx</text>
+    <path d="M367 502v58a88 11 0 0 0 176 0v-58" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <ellipse cx="455" cy="502" rx="88" ry="11" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <text class="t-body mid" x="455" y="538" font-weight="700">schema auth</text>
+    <text class="t-small t-mono mid" x="455" y="558">role auth_app</text>
+  </g>
+
+  <!-- service: library -->
+  <g>
+    <path d="M620 272a12 12 0 0 1 12-12h226a12 12 0 0 1 12 12v40h-250z" fill="#047857"/>
+    <rect class="frame" x="620" y="260" width="250" height="340" rx="12" stroke="#047857"/>
+    <text class="t-card" x="640" y="296">library</text>
+    <circle class="dot" cx="640" cy="345" r="3"/><text class="t-body" x="652" y="351">books, chapters, sentences</text>
+    <circle class="dot" cx="640" cy="375" r="3"/><text class="t-body" x="652" y="381">voices, settings, position</text>
+    <circle class="dot" cx="640" cy="405" r="3"/><text class="t-body" x="652" y="411">player manifest</text>
+    <path d="M657 502v58a88 11 0 0 0 176 0v-58" fill="#d1fae5" stroke="#047857" stroke-width="2"/>
+    <ellipse cx="745" cy="502" rx="88" ry="11" fill="#ecfdf5" stroke="#047857" stroke-width="2"/>
+    <text class="t-body mid" x="745" y="538" font-weight="700">schema library</text>
+    <text class="t-small t-mono mid" x="745" y="558">role library_app</text>
+  </g>
+
+  <!-- service: pipeline -->
+  <g>
+    <path d="M1290 272a12 12 0 0 1 12-12h226a12 12 0 0 1 12 12v40h-250z" fill="#b45309"/>
+    <rect class="frame" x="1290" y="260" width="250" height="340" rx="12" stroke="#b45309"/>
+    <text class="t-card" x="1310" y="296">pipeline</text>
+    <circle class="dot" cx="1310" cy="345" r="3"/><text class="t-body" x="1322" y="351">job queue: priority, lease</text>
+    <circle class="dot" cx="1310" cy="375" r="3"/><text class="t-body" x="1322" y="381">stage orchestration</text>
+    <circle class="dot" cx="1310" cy="405" r="3"/><text class="t-body" x="1322" y="411">usage limits (later)</text>
+    <path d="M1327 502v58a88 11 0 0 0 176 0v-58" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+    <ellipse cx="1415" cy="502" rx="88" ry="11" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+    <text class="t-body mid" x="1415" y="538" font-weight="700">schema pipeline</text>
+    <text class="t-small t-mono mid" x="1415" y="558">role pipeline_app</text>
+  </g>
+
+  <!-- object storage -->
+  <rect x="960" y="260" width="220" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+  <text class="mid" x="1070" y="290" font-size="18" font-weight="700" fill="#0f172a">object storage</text>
+  <text class="t-small mid" x="1070" y="312">S3 API · uploads, text, audio</text>
+
+  <!-- workers -->
+  <rect x="960" y="376" width="220" height="90" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="974" y="399" font-size="16" font-weight="700" fill="#5b21b6">workers</text>
+  <text class="end" x="1168" y="399" font-size="12.5" fill="#5b21b6">no DB access</text>
+  <rect x="970"  y="410" width="96" height="46" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text class="mid" x="1018" y="429" font-size="14" font-weight="700" fill="#0f172a">textprep</text>
+  <text class="mid" x="1018" y="446" font-size="12" fill="#475569">CPU</text>
+  <rect x="1074" y="410" width="96" height="46" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text class="mid" x="1122" y="429" font-size="14" font-weight="700" fill="#0f172a">tts</text>
+  <text class="mid" x="1122" y="446" font-size="12" fill="#475569">GPU</text>
+
+  <!-- library -> storage, workers -> storage, workers -> pipeline -->
+  <path class="sync" d="M870 295H958"/>
+  <text class="t-small mid" x="914" y="286">uploads</text>
+  <path class="sync" d="M1070 376V332"/>
+  <circle class="badge" cx="1048" cy="355" r="11"/><text class="t-badge" x="1048" y="359.5">4</text>
+  <text class="t-small" x="1082" y="359">presigned URLs</text>
+  <path class="sync" d="M1180 421H1288"/>
+  <circle class="badge" cx="1203" cy="404" r="11"/><text class="t-badge" x="1203" y="408.5">3</text>
+  <text class="t-small" x="1219" y="409">pull jobs</text>
+
+  <!-- RabbitMQ bus -->
+  <rect x="60" y="650" width="1480" height="60" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.5"/>
+  <text x="80" y="678" font-size="20" font-weight="700" fill="#9f1239">RabbitMQ</text>
+  <text x="80" y="698" font-size="14" fill="#9f1239">event bus</text>
+  <text class="t-mono" x="345" y="686" font-size="14" fill="#9f1239">book.uploaded · book.extracted · chunk.analysed · chunk.ready · chunk.failed · book.voice_changed · book.deleted · user.deleted</text>
+
+  <!-- services <-> bus -->
+  <path class="event" d="M455 600V648"/>
+  <text class="t-lbl" x="467" y="630">publish</text>
+  <path class="event both" d="M745 602V648"/>
+  <circle class="badge" cx="723" cy="625" r="11"/><text class="t-badge" x="723" y="629.5">2</text>
+  <text class="t-lbl" x="757" y="630">pub / sub</text>
+  <path class="event both" d="M1415 602V648"/>
+  <circle class="badge" cx="1393" cy="625" r="11"/><text class="t-badge" x="1393" y="629.5">5</text>
+  <text class="t-lbl" x="1427" y="630">pub / sub</text>
+
+  <!-- legend -->
+  <rect x="60" y="270" width="240" height="140" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <path class="sync" d="M80 302H128"/>
+  <text class="t-lbl" x="142" y="307">HTTP, synchronous</text>
+  <path class="event" d="M80 340H128"/>
+  <text class="t-lbl" x="142" y="345">event, asynchronous</text>
+  <circle class="badge" cx="104" cy="378" r="11"/><text class="t-badge" x="104" y="382.5">1</text>
+  <text class="t-lbl" x="142" y="383">upload → audio path</text>
+
+  <!-- path steps -->
+  <line x1="60" y1="745" x2="1540" y2="745" stroke="#e2e8f0" stroke-width="1.5"/>
+  <g font-size="15" fill="#0f172a">
+    <circle class="badge" cx="71"   cy="785" r="11"/><text class="t-badge" x="71"   y="789.5">1</text><text x="90"   y="790">upload file → library</text>
+    <circle class="badge" cx="321"  cy="785" r="11"/><text class="t-badge" x="321"  y="789.5">2</text><text x="340"  y="790">book.uploaded → pipeline</text>
+    <circle class="badge" cx="571"  cy="785" r="11"/><text class="t-badge" x="571"  y="789.5">3</text><text x="590"  y="790">workers pull jobs</text>
+    <circle class="badge" cx="821"  cy="785" r="11"/><text class="t-badge" x="821"  y="789.5">4</text><text x="840"  y="790">text, audio → storage</text>
+    <circle class="badge" cx="1071" cy="785" r="11"/><text class="t-badge" x="1071" y="789.5">5</text><text x="1090" y="790">chunk.ready → library</text>
+    <circle class="badge" cx="1321" cy="785" r="11"/><text class="t-badge" x="1321" y="789.5">6</text><text x="1340" y="790">player: manifest + audio</text>
+  </g>
+  <text class="t-small" x="60" y="850">One host, docker compose. Only nginx publishes a port. Observability (Prometheus, Grafana, Loki, Jaeger) not shown.</text>
+</svg>

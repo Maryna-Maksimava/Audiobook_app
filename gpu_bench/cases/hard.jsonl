@@ -1,0 +1,12 @@
+{"id": "hard_num_digits", "suite": "hard", "text": "В 1812 году армия прошла 650 километров за 27 дней.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_num_words", "suite": "hard", "text": "В тысяча восемьсот двенадцатом году армия прошла шестьсот пятьдесят километров за двадцать семь дней.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_time_no", "suite": "hard", "text": "Поезд № 3 отходит в 7:45 со второй платформы, билет стоит 1 250 рублей.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_abbr", "suite": "hard", "text": "Он окончил МГУ, т. е. Московский университет, и уехал в США, где работал в НИИ и т. д.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_names", "suite": "hard", "text": "Достоевский, Чайковский и Шостакович родились в разное время, но все трое жили в Санкт-Петербурге.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_homograph_plain", "suite": "hard", "text": "Он подошёл к замку и долго не мог открыть замок.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_homograph_stress", "suite": "hard", "text": "Он подошёл к за́мку и долго не мог открыть замо́к.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_yo", "suite": "hard", "text": "Ёжик ещё спал, а ёлка уже стояла в углу, вся в огнях.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_yo_missing", "suite": "hard", "text": "Ежик еще спал, а елка уже стояла в углу, вся в огнях.", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_question", "suite": "hard", "text": "Ты правда думаешь, что он придёт сегодня?", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_exclaim", "suite": "hard", "text": "Берегись! Сзади машина!", "lang": "ru", "style": {}, "group": null}
+{"id": "hard_latin_mix", "suite": "hard", "text": "Она открыла ноутбук, зашла в Telegram и отправила ссылку на YouTube.", "lang": "ru", "style": {}, "group": null}

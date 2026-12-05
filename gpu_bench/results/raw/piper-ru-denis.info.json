@@ -1,0 +1,31 @@
+{
+ "licence": "per-voice dataset licence, see models.toml",
+ "languages": [
+  "ru"
+ ],
+ "sample_rate": 22050,
+ "emotion_control": "none",
+ "timings": "none",
+ "voice": "ru/ru_RU/denis/medium/ru_RU-denis-medium",
+ "device": "cpu",
+ "name": "piper-ru-denis",
+ "opts": {
+  "voice": "ru/ru_RU/denis/medium/ru_RU-denis-medium"
+ },
+ "gpu_name": "cpu",
+ "load_s": 0.24,
+ "warmup_s": 0.07,
+ "warmup_error": null,
+ "vram_after_load_mb": null,
+ "voices": {
+  "ru": "ru_RU-denis-medium",
+  "en": "ru_RU-denis-medium"
+ },
+ "smi_mb_after_load": null,
+ "started": "2026-11-16 22:30:58",
+ "cases": 85,
+ "errors": 0,
+ "smi_peak_mb": null,
+ "rtf_median": 0.0222,
+ "finished": "2026-11-16 22:31:10"
+}

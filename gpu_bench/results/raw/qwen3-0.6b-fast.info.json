@@ -1,0 +1,43 @@
+{
+ "licence": "Apache-2.0",
+ "languages": [
+  "zh",
+  "en",
+  "ja",
+  "ko",
+  "de",
+  "fr",
+  "ru",
+  "pt",
+  "es",
+  "it"
+ ],
+ "params": "Qwen3-TTS-12Hz-0.6B-CustomVoice",
+ "sample_rate": 24000,
+ "emotion_control": "none",
+ "timings": "none",
+ "backend": "faster",
+ "speaker": "ryan",
+ "name": "qwen3-0.6b-fast",
+ "opts": {
+  "repo": "Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "backend": "faster",
+  "instruct": "0"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 3.54,
+ "warmup_s": 6.53,
+ "warmup_error": null,
+ "vram_after_load_mb": 2056,
+ "voices": {
+  "ru": "ryan",
+  "en": "ryan"
+ },
+ "smi_mb_after_load": 2968,
+ "started": "2026-11-16 21:42:36",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": 4490,
+ "rtf_median": 0.295,
+ "finished": "2026-11-16 21:46:22"
+}

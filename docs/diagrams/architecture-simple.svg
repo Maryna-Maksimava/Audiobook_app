@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900"
+     font-family="Inter, 'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#334155"/>
+    </marker>
+  </defs>
+  <style>
+    .t-title { font-size: 34px; font-weight: 700; fill: #0f172a; }
+    .t-sub   { font-size: 17px; fill: #475569; }
+    .t-name  { font-size: 28px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+    .t-what  { font-size: 17px; fill: #ffffff; text-anchor: middle; }
+    .t-iname { font-size: 22px; font-weight: 700; fill: #0f172a; text-anchor: middle; }
+    .t-iwhat { font-size: 16px; fill: #475569; text-anchor: middle; }
+    .t-lbl   { font-size: 15px; fill: #334155; }
+    .line    { stroke: #334155; stroke-width: 2.5; fill: none; marker-end: url(#ah); }
+    .infra   { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 2; }
+  </style>
+
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <text class="t-title" x="60" y="62">Audiobook app: high-level view</text>
+  <text class="t-sub" x="60" y="92">Main blocks only. Detailed version: architecture.svg</text>
+
+  <!-- user -->
+  <rect x="640" y="125" width="320" height="76" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+  <text class="t-iname" x="800" y="158">User</text>
+  <text class="t-iwhat" x="800" y="183">web app in browser or phone</text>
+
+  <!-- gateway -->
+  <path class="line" d="M800 201V238"/>
+  <rect x="640" y="240" width="320" height="76" rx="14" fill="#1e293b"/>
+  <text class="t-name" x="800" y="275">gateway</text>
+  <text class="t-what" x="800" y="300" fill="#cbd5e1">nginx · single entry point</text>
+
+  <!-- gateway -> services -->
+  <path class="line" d="M800 316V348H360V383"/>
+  <path class="line" d="M800 316V383"/>
+  <path class="line" d="M800 316V348H1240V383"/>
+
+  <!-- services -->
+  <rect x="200" y="385" width="320" height="110" rx="14" fill="#2563eb"/>
+  <text class="t-name" x="360" y="430">auth</text>
+  <text class="t-what" x="360" y="462">sign-in, tokens</text>
+
+  <rect x="640" y="385" width="320" height="110" rx="14" fill="#047857"/>
+  <text class="t-name" x="800" y="430">library</text>
+  <text class="t-what" x="800" y="462">books, settings, player data</text>
+
+  <rect x="1080" y="385" width="320" height="110" rx="14" fill="#b45309"/>
+  <text class="t-name" x="1240" y="430">pipeline</text>
+  <text class="t-what" x="1240" y="462">work queue + orchestrator</text>
+
+  <!-- pipeline <- workers -->
+  <path class="line" d="M1100 583V540H1200V497"/>
+  <path class="line" d="M1380 583V540H1280V497"/>
+  <text class="t-lbl" x="1216" y="560">take jobs</text>
+
+  <rect x="960" y="585" width="280" height="100" rx="14" fill="#7c3aed"/>
+  <text class="t-name" x="1100" y="627" font-size="24">text prep worker</text>
+  <text class="t-what" x="1100" y="657">CPU · book → sentences</text>
+
+  <rect x="1260" y="585" width="280" height="100" rx="14" fill="#7c3aed"/>
+  <text class="t-name" x="1400" y="627" font-size="24">speech worker</text>
+  <text class="t-what" x="1400" y="657">GPU · sentences → audio</text>
+
+  <!-- shared infrastructure -->
+  <text class="t-sub" x="60" y="748">Shared infrastructure</text>
+  <rect class="infra" x="60"   y="765" width="350" height="84" rx="12"/>
+  <text class="t-iname" x="235" y="800">PostgreSQL</text>
+  <text class="t-iwhat" x="235" y="826">one schema per service</text>
+  <rect class="infra" x="437"  y="765" width="350" height="84" rx="12"/>
+  <text class="t-iname" x="612" y="800">RabbitMQ</text>
+  <text class="t-iwhat" x="612" y="826">events between services</text>
+  <rect class="infra" x="813"  y="765" width="350" height="84" rx="12"/>
+  <text class="t-iname" x="988" y="800">file storage</text>
+  <text class="t-iwhat" x="988" y="826">uploaded books, audio</text>
+  <rect class="infra" x="1190" y="765" width="350" height="84" rx="12"/>
+  <text class="t-iname" x="1365" y="800">monitoring</text>
+  <text class="t-iwhat" x="1365" y="826">health, logs, statistics</text>
+</svg>

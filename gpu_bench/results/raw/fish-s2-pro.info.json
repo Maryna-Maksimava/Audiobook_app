@@ -1,0 +1,44 @@
+{
+ "licence": "Fish Audio Research License",
+ "languages": [
+  "80+ incl. ru (tier 2), en"
+ ],
+ "params": "~4.4B LM (4B slow AR + 0.4B fast AR) + codec",
+ "sample_rate": 44100,
+ "emotion_control": "inline [tags] (free-form, 15000+)",
+ "timings": "none",
+ "emotion_map": {
+  "joy": "[excited]",
+  "sadness": "[sad]",
+  "surprise": "[surprised]",
+  "fear": "[scared]",
+  "anger": "[angry]"
+ },
+ "quant": "bf16",
+ "codec_device": "cpu",
+ "max_seq": "4096",
+ "voice_source": "ru_ref",
+ "name": "fish-s2-pro",
+ "opts": {
+  "repo": "s2-pro",
+  "ref": "ru_ref",
+  "max_seq": "4096",
+  "codec_device": "cpu"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 44.73,
+ "warmup_s": 11.68,
+ "warmup_error": null,
+ "vram_after_load_mb": 9354,
+ "voices": {
+  "ru": "ref_ru_ref",
+  "en": "ref_ru_ref"
+ },
+ "smi_mb_after_load": 9826,
+ "started": "2026-11-16 23:10:55",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": 9826,
+ "rtf_median": 2.5189,
+ "finished": "2026-11-16 23:35:34"
+}

@@ -1,0 +1,43 @@
+{
+ "licence": "MIT",
+ "languages": [
+  "23 incl. ru, en"
+ ],
+ "params": "0.5B",
+ "sample_rate": 24000,
+ "emotion_control": "param (exaggeration 0.25-2, cfg_weight)",
+ "timings": "none",
+ "emotion_map": {
+  "neutral": 0.5,
+  "joy": 0.8,
+  "surprise": 0.9,
+  "anger": 1.0,
+  "fear": 0.8,
+  "sadness": 0.35
+ },
+ "voice_source": "ru_ref",
+ "t3": "v3",
+ "name": "chatterbox-mtl-v3",
+ "opts": {
+  "repo": "chatterbox",
+  "t3": "v3",
+  "ref": "ru_ref"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 10.07,
+ "warmup_s": 1.94,
+ "warmup_error": null,
+ "vram_after_load_mb": 3074,
+ "voices": {
+  "ru": "ref_ru_ref",
+  "en": "ref_ru_ref"
+ },
+ "smi_mb_after_load": 3888,
+ "started": "2026-11-16 22:46:30",
+ "cases": 90,
+ "errors": 1,
+ "smi_peak_mb": 10472,
+ "rtf_median": 0.3522,
+ "finished": "2026-11-16 22:50:41",
+ "note": "stability suite rerun after adapter OOM fallback (sentence-chunking for stab_long); first run stab_long OOM (1.24 GiB alloc in s3gen)"
+}

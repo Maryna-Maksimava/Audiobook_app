@@ -1,0 +1,32 @@
+{
+ "licence": "apache-2.0",
+ "languages": [
+  "en (+ others, no ru)"
+ ],
+ "params": "82M",
+ "sample_rate": 24000,
+ "emotion_control": "none",
+ "timings": "none",
+ "voice": "af_heart",
+ "name": "kokoro-82m",
+ "opts": {
+  "repo": "Kokoro-82M",
+  "voice": "af_heart"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 3.14,
+ "warmup_s": 0.0,
+ "warmup_error": "ValueError('English only')",
+ "vram_after_load_mb": 317,
+ "voices": {
+  "ru": "af_heart",
+  "en": "af_heart"
+ },
+ "smi_mb_after_load": 628,
+ "started": "2026-11-16 23:48:03",
+ "cases": 5,
+ "errors": 0,
+ "smi_peak_mb": 1006,
+ "rtf_median": 0.0155,
+ "finished": "2026-11-16 23:48:04"
+}

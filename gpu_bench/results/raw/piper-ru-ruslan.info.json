@@ -1,0 +1,31 @@
+{
+ "licence": "per-voice dataset licence, see models.toml",
+ "languages": [
+  "ru"
+ ],
+ "sample_rate": 22050,
+ "emotion_control": "none",
+ "timings": "none",
+ "voice": "ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium",
+ "device": "cpu",
+ "name": "piper-ru-ruslan",
+ "opts": {
+  "voice": "ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium"
+ },
+ "gpu_name": "cpu",
+ "load_s": 0.26,
+ "warmup_s": 0.06,
+ "warmup_error": null,
+ "vram_after_load_mb": null,
+ "voices": {
+  "ru": "ru_RU-ruslan-medium",
+  "en": "ru_RU-ruslan-medium"
+ },
+ "smi_mb_after_load": null,
+ "started": "2026-11-16 22:31:11",
+ "cases": 85,
+ "errors": 0,
+ "smi_peak_mb": null,
+ "rtf_median": 0.0228,
+ "finished": "2026-11-16 22:31:22"
+}

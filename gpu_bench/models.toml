@@ -1,0 +1,158 @@
+# One entry per benchmarked variant; quote keys with dots: ["name-1.7b"]. Keys: adapter, env (venv name, envs/<env>.txt = requirements),
+# repos (HF ids fetched into store/models/<weights or key>/<repo-name>), weights (share a weights dir),
+# size_gb (download estimate for the budget check), licence, opts (passed to adapter as --opt k=v).
+
+["dummy"]
+adapter = "adapters/dummy.py"
+env = "base"
+size_gb = 0
+licence = "n/a"
+
+# ---- Qwen3-TTS (Apache-2.0). Weights shared by hf/faster variants. ----
+["qwen3-1.7b-hf"]
+adapter = "adapters/qwen3_tts.py"
+env = "qwen3"
+weights = "qwen3"
+repos = ["Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"]
+size_gb = 7
+licence = "Apache-2.0"
+opts = { repo = "Qwen3-TTS-12Hz-1.7B-CustomVoice", backend = "hf", instruct = "1" }
+
+["qwen3-1.7b-fast"]
+adapter = "adapters/qwen3_tts.py"
+env = "qwen3"
+weights = "qwen3"
+size_gb = 0
+licence = "Apache-2.0"
+opts = { repo = "Qwen3-TTS-12Hz-1.7B-CustomVoice", backend = "faster", instruct = "1" }
+
+["qwen3-0.6b-fast"]
+adapter = "adapters/qwen3_tts.py"
+env = "qwen3"
+weights = "qwen3"
+size_gb = 0
+licence = "Apache-2.0"
+opts = { repo = "Qwen3-TTS-12Hz-0.6B-CustomVoice", backend = "faster", instruct = "0" }
+
+# ---- Higgs Audio v3 TTS 4B (Boson Higgs TTS 3 Research and Non-Commercial License). transformers trust_remote_code port
+# (multimodalart, weights = bosonai/higgs-tts-3-4b copied unchanged) + codec bosonai/higgs-audio-v2-tokenizer. Needs transformers>=5.5.
+["higgs-v3-bf16"]
+adapter = "adapters/higgs_v3.py"
+env = "higgs"
+weights = "higgs"
+repos = ["multimodalart/higgs-audio-v3-tts-4b-transformers", "bosonai/higgs-audio-v2-tokenizer"]
+size_gb = 10.5
+licence = "Boson Higgs TTS 3 Research and Non-Commercial License"
+opts = { repo = "higgs-audio-v3-tts-4b-transformers", codec = "higgs-audio-v2-tokenizer", quant = "bf16", ref = "ru_ref" }
+
+["higgs-v3-8bit"]
+adapter = "adapters/higgs_v3.py"
+env = "higgs"
+weights = "higgs"
+size_gb = 0
+licence = "Boson Higgs TTS 3 Research and Non-Commercial License"
+opts = { repo = "higgs-audio-v3-tts-4b-transformers", codec = "higgs-audio-v2-tokenizer", quant = "int8", ref = "ru_ref" }
+
+# ---- Fun-CosyVoice3-0.5B-2512 (Apache-2.0). Code: github FunAudioLLM/CosyVoice cloned to store/src/CosyVoice (8 MB). python 3.10 as upstream. ----
+["cosyvoice3"]
+adapter = "adapters/cosyvoice3.py"
+env = "cosyvoice"
+python = "3.10"
+weights = "cosyvoice3"
+repos = ["FunAudioLLM/Fun-CosyVoice3-0.5B-2512"]
+size_gb = 12
+licence = "Apache-2.0"
+opts = { repo = "Fun-CosyVoice3-0.5B-2512", ref = "ru_ref" }
+
+# ---- Qwen3-TTS 1.7B Base: voice clone from ru_ref (generate_voice_clone). Same env as qwen3 CustomVoice. ----
+["qwen3-1.7b-base-clone"]
+adapter = "adapters/qwen3_tts.py"
+env = "qwen3"
+weights = "qwen3base"
+repos = ["Qwen/Qwen3-TTS-12Hz-1.7B-Base"]
+size_gb = 4.5
+licence = "Apache-2.0"
+opts = { repo = "Qwen3-TTS-12Hz-1.7B-Base", backend = "faster", mode = "clone", ref = "ru_ref", instruct = "0" }
+
+# ---- Chatterbox Multilingual V3 (MIT). Code: github resemble-ai/chatterbox master cloned to store/src/chatterbox (pip release 0.1.7 has no v3 loader). ----
+["chatterbox-mtl-v3"]
+adapter = "adapters/chatterbox_mtl.py"
+env = "chatterbox"
+weights = "chatterbox"
+repos = ["ResembleAI/chatterbox"]
+include = ["ve.pt", "t3_mtl23ls_v3.safetensors", "s3gen.pt", "grapheme_mtl_merged_expanded_v1.json", "conds.pt", "Cangjie5_TC.json", "mtl_tokenizer.json"]
+size_gb = 3.5
+licence = "MIT"
+opts = { repo = "chatterbox", t3 = "v3", ref = "ru_ref" }
+
+# ---- Silero TTS v5_2_ru (CC-NC-BY per repo README/models.yml; CPU torch inference). Weights are a single .pt from models.silero.ai (curl, no HF repo): store/models/silero/v5_2_ru.pt ----
+["silero-v5-ru"]
+adapter = "adapters/silero_ru.py"
+env = "silero"
+weights = "silero"
+repos = []
+size_gb = 0.15
+licence = "CC-NC-BY (snakers4/silero-models README: 'main repo license (i.e. CC-NC-BY)')"
+opts = { file = "v5_2_ru.pt", speaker = "xenia", sr = "48000" }
+
+# ---- Piper ru_RU (rhasspy/piper-voices), onnx, CPU. All ru_RU voices are "medium" (no high). ----
+["piper-ru-denis"]
+adapter = "adapters/piper_ru.py"
+env = "piper"
+weights = "piper"
+repos = ["rhasspy/piper-voices"]
+include = ["ru/ru_RU/denis/medium/*", "ru/ru_RU/ruslan/medium/*"]
+size_gb = 0.1
+licence = "CC0 (dataset licence per voice MODEL_CARD)"
+opts = { voice = "ru/ru_RU/denis/medium/ru_RU-denis-medium" }
+
+["piper-ru-ruslan"]
+adapter = "adapters/piper_ru.py"
+env = "piper"
+weights = "piper"
+size_gb = 0
+licence = "CC BY-NC-SA 4.0 (dataset licence per voice MODEL_CARD)"
+opts = { voice = "ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium" }
+
+# ---- XTTS-v2 (Coqui Public Model License 1.0.0). coqui-tts fork. ----
+["xtts-v2"]
+adapter = "adapters/xtts.py"
+env = "xtts"
+weights = "xtts"
+repos = ["coqui/XTTS-v2"]
+include = ["config.json", "model.pth", "dvae.pth", "mel_stats.pth", "speakers_xtts.pth", "vocab.json", "LICENSE.txt"]
+size_gb = 2.0
+licence = "Coqui Public Model License 1.0.0"
+opts = { ref = "ru_ref" }
+
+# ---- ESpeech-TTS-1_RL-V2 (apache-2.0 per card; F5-TTS DiT, Russian). ruaccent models land in store/models/espeech/ruaccent ----
+["espeech-rl-v2"]
+adapter = "adapters/espeech.py"
+env = "espeech"
+weights = "espeech"
+repos = ["ESpeech/ESpeech-TTS-1_RL-V2"]
+size_gb = 3.0
+licence = "apache-2.0"
+opts = { repo = "ESpeech-TTS-1_RL-V2", ckpt = "espeech_tts_rlv2.pt", ref = "ru_ref" }
+
+# ---- Fish Audio S2 Pro (Fish Audio Research License; card: non-commercial). Code: github fishaudio/fish-speech cloned to store/src/fish-speech.
+# bf16 LM 9.1 GB + codec 1.9 GB (official minimum 24 GB): codec runs on CPU, KV cache capped (max_seq 4096, clone patched via env FISH_MAX_SEQ) to fit 12 GB. ----
+["fish-s2-pro"]
+adapter = "adapters/fish_s2.py"
+env = "fish"
+weights = "fish"
+repos = ["fishaudio/s2-pro"]
+size_gb = 11.1
+licence = "Fish Audio Research License"
+opts = { repo = "s2-pro", ref = "ru_ref", max_seq = "4096", codec_device = "cpu" }
+
+# ---- Kokoro-82M (apache-2.0 per card). English only (no Russian): run with --suite en. ----
+["kokoro-82m"]
+adapter = "adapters/kokoro_en.py"
+env = "kokoro"
+weights = "kokoro"
+repos = ["hexgrad/Kokoro-82M"]
+include = ["config.json", "kokoro-v1_0.pth", "voices/af_heart.pt"]
+size_gb = 0.4
+licence = "apache-2.0"
+opts = { repo = "Kokoro-82M", voice = "af_heart" }

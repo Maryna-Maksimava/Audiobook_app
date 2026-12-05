@@ -1,0 +1,44 @@
+{
+ "licence": "Apache-2.0",
+ "languages": [
+  "zh",
+  "en",
+  "ja",
+  "ko",
+  "de",
+  "fr",
+  "ru",
+  "pt",
+  "es",
+  "it"
+ ],
+ "params": "Qwen3-TTS-12Hz-1.7B-CustomVoice",
+ "sample_rate": 24000,
+ "emotion_control": "instruct",
+ "timings": "none",
+ "backend": "faster",
+ "speaker": "ryan",
+ "name": "qwen3-1.7b-fast",
+ "opts": {
+  "repo": "Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "backend": "faster",
+  "instruct": "1"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 3.97,
+ "warmup_s": 6.08,
+ "warmup_error": null,
+ "vram_after_load_mb": 3985,
+ "voices": {
+  "ru": "ryan",
+  "en": "ryan"
+ },
+ "smi_mb_after_load": 4818,
+ "started": "2026-11-16 21:38:32",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": 6576,
+ "rtf_median": 0.3327,
+ "finished": "2026-11-16 21:42:24",
+ "note": "stability suite rerun with max_seq_len=4096, max_new_tokens=3500 (original run capped stab_long at 116.48 s); other suites from first run with max_seq_len 2048"
+}

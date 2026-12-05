@@ -1,0 +1,35 @@
+{
+ "licence": "CC-NC-BY (silero-models README)",
+ "languages": [
+  "ru"
+ ],
+ "params": "~145 MB .pt",
+ "sample_rate": 48000,
+ "emotion_control": "none",
+ "timings": "none",
+ "speaker": "xenia",
+ "device": "cpu",
+ "notes": "v5_2_ru; automatic stress/homographs, put_accent=True put_yo=True",
+ "name": "silero-v5-ru",
+ "opts": {
+  "file": "v5_2_ru.pt",
+  "speaker": "xenia",
+  "sr": "48000"
+ },
+ "gpu_name": "cpu",
+ "load_s": 0.53,
+ "warmup_s": 0.59,
+ "warmup_error": null,
+ "vram_after_load_mb": 0,
+ "voices": {
+  "ru": "xenia",
+  "en": "xenia"
+ },
+ "smi_mb_after_load": 250,
+ "started": "2026-11-16 22:31:31",
+ "cases": 85,
+ "errors": 1,
+ "smi_peak_mb": 250,
+ "rtf_median": 0.0284,
+ "finished": "2026-11-16 22:31:47"
+}

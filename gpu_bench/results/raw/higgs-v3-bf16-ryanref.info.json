@@ -1,0 +1,35 @@
+{
+ "licence": "Boson Higgs TTS 3 Research and Non-Commercial License",
+ "languages": [
+  "100+ incl. ru, en"
+ ],
+ "params": "4.65B",
+ "sample_rate": 24000,
+ "emotion_control": "tags (<|emotion:X|>, 21 emotions + style/prosody/sfx tags)",
+ "timings": "none",
+ "quant": "bf16",
+ "voice_source": "qwen3_ryan_lat06.wav",
+ "sampling": "temperature 0.8, top_k 50, max_new_tokens 4096",
+ "name": "higgs-v3-bf16",
+ "opts": {
+  "repo": "higgs-audio-v3-tts-4b-transformers",
+  "codec": "higgs-audio-v2-tokenizer",
+  "quant": "bf16"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 4.21,
+ "warmup_s": 2.08,
+ "warmup_error": null,
+ "vram_after_load_mb": 8537,
+ "voices": {
+  "ru": "ref_ryan_lat06",
+  "en": "ref_ryan_lat06"
+ },
+ "smi_mb_after_load": 9278,
+ "started": "2026-11-16 21:50:24",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": 10028,
+ "rtf_median": 0.4952,
+ "finished": "2026-11-16 21:54:41"
+}

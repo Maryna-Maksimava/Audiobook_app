@@ -1,0 +1,47 @@
+{
+ "licence": "Apache-2.0",
+ "languages": [
+  "zh",
+  "en",
+  "ja",
+  "ko",
+  "de",
+  "es",
+  "fr",
+  "it",
+  "ru"
+ ],
+ "params": "0.5B LLM + flow DiT + HiFT",
+ "sample_rate": 24000,
+ "emotion_control": "instruct (instruct2 mode; trained: happy/sad/angry, loud/soft, speed, dialects)",
+ "timings": "none",
+ "voice_source": "ru_ref",
+ "emotion_map": {
+  "joy": "请非常开心地说一句话。",
+  "sadness": "请非常伤心地说一句话。",
+  "anger": "请非常生气地说一句话。",
+  "fear": "Please say a sentence in a very frightened, trembling voice.",
+  "surprise": "Please say a sentence in a very surprised, astonished voice."
+ },
+ "name": "cosyvoice3",
+ "opts": {
+  "repo": "Fun-CosyVoice3-0.5B-2512",
+  "ref": "ru_ref"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 100.95,
+ "warmup_s": 2.62,
+ "warmup_error": null,
+ "vram_after_load_mb": 3283,
+ "voices": {
+  "ru": "ref_ru_ref",
+  "en": "ref_ru_ref"
+ },
+ "smi_mb_after_load": 3832,
+ "started": "2026-11-16 22:38:54",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": 3842,
+ "rtf_median": 0.6278,
+ "finished": "2026-11-16 22:44:16"
+}

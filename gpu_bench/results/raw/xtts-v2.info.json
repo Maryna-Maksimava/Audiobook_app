@@ -1,0 +1,31 @@
+{
+ "licence": "Coqui Public Model License 1.0.0 (coqui-public-model-license, non-commercial)",
+ "languages": [
+  "17 incl. ru, en"
+ ],
+ "params": "~470M",
+ "sample_rate": 24000,
+ "emotion_control": "none (ref clip)",
+ "timings": "none",
+ "voice_source": "ru_ref",
+ "name": "xtts-v2",
+ "opts": {
+  "ref": "ru_ref"
+ },
+ "gpu_name": "NVIDIA GeForce RTX 3080 Ti",
+ "load_s": 12.59,
+ "warmup_s": 0.62,
+ "warmup_error": null,
+ "vram_after_load_mb": 1793,
+ "voices": {
+  "ru": "ref_ru_ref",
+  "en": "ref_ru_ref"
+ },
+ "smi_mb_after_load": 2258,
+ "started": "2026-11-16 23:40:16",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": 2750,
+ "rtf_median": 0.1662,
+ "finished": "2026-11-16 23:42:01"
+}

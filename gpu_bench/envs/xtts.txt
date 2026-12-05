@@ -1,0 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch
+torchaudio
+coqui-tts
+soundfile
+torchcodec==0.11.*
+six
+spacy[ja]

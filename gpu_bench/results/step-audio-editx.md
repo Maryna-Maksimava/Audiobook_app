@@ -1,0 +1,3 @@
+# Step-Audio-EditX (stepfun-ai) — SKIPPED, no Russian (2026-11-16)
+
+Model card (stepfun-ai/Step-Audio-EditX, README "Open-source Plan"): "Other Languages: [x] Japanese, Korean; [ ] Arabic, French, Russian, Spanish, etc." Zero-shot TTS listed for Mandarin, English, Sichuanese, Cantonese (+ ja/ko via `[Japanese]`/`[Korean]` tags). Russian is explicitly not done. 3B params; repo 37 GB (incl. Int4 variant listed in plan, CosyVoice-300M-25Hz tokenizer files). Licence field not present in API cardData (not verified). Not downloaded, not run (user scope: models that have Russian). Revisit if Russian lands.

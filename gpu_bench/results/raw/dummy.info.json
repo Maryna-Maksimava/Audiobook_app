@@ -1,0 +1,29 @@
+{
+ "licence": "n/a",
+ "languages": [
+  "ru",
+  "en"
+ ],
+ "params": "0",
+ "sample_rate": 16000,
+ "emotion_control": "none",
+ "timings": "none",
+ "name": "dummy",
+ "opts": {},
+ "gpu_name": "cpu",
+ "load_s": 0.2,
+ "warmup_s": 0.02,
+ "warmup_error": null,
+ "vram_after_load_mb": null,
+ "voices": {
+  "ru": "default",
+  "en": "default"
+ },
+ "smi_mb_after_load": null,
+ "started": "2026-11-16 21:33:37",
+ "cases": 90,
+ "errors": 0,
+ "smi_peak_mb": null,
+ "rtf_median": 0.0108,
+ "finished": "2026-11-16 21:33:43"
+}

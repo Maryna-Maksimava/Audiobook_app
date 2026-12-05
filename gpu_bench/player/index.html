@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTS Compare</title>
+<style>
+:root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --mut:#6b6b66; --line:#e2e2dc; --acc:#2f6fdb; --acc-fg:#fff; --hl:#fff1b8; --err:#c0392b; }
+@media (prefers-color-scheme: dark) { :root { --bg:#151515; --card:#1f1f1e; --fg:#e8e8e3; --mut:#9a9a93; --line:#33332f; --acc:#5b8ff0; --acc-fg:#0b0b0b; --hl:#5a4a10; --err:#ff7b6b; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+header h1 { font-size:16px; margin:0 12px 0 0; }
+select, button { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:4px 10px; cursor:pointer; }
+button.on { background:var(--acc); color:var(--acc-fg); border-color:var(--acc); }
+button:disabled { opacity:.35; cursor:default; }
+main { max-width:980px; margin:0 auto; padding:12px 16px 80px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:10px 0; }
+.meta { color:var(--mut); font-size:12px; display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+.chip { border:1px solid var(--line); border-radius:10px; padding:0 7px; }
+.text { margin:4px 0 10px; }
+.text span.piece { border-radius:3px; }
+.text span.piece.cur { background:var(--hl); }
+.row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.play { min-width:44px; font-weight:600; }
+.mb { font-size:13px; }
+.mb small { color:var(--mut); margin-left:4px; }
+.mb.err { border-color:var(--err); }
+.mb.playing { outline:2px solid var(--acc); }
+#models { font-size:12px; color:var(--mut); padding:6px 16px; max-width:980px; margin:0 auto; }
+#models table { border-collapse:collapse; width:100%; }
+#models td, #models th { border-bottom:1px solid var(--line); padding:2px 6px; text-align:left; }
+.empty { color:var(--mut); padding:40px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TTS Compare</h1>
+  <label>Model <select id="sel"></select></label>
+  <button id="blind" title="hide model names, shuffled labels">Blind</button>
+  <button id="reveal" hidden>Reveal</button>
+  <span id="suites" class="row"></span>
+  <button id="stop">■ Stop</button>
+</header>
+<div id="models"></div>
+<main id="list"><div class="empty">loading…</div></main>
+<audio id="au" preload="none"></audio>
+<script>
+const $ = s => document.querySelector(s);
+let D, items = [], models = [], alias = {}, blind = false, suite = localGet('suite') || 'unit';
+const au = $('#au');
+let queue = [], qItem = null, qBtn = null;
+
+function localGet(k){ try { return localStorage.getItem('tts.'+k); } catch(e){ return null; } }
+function localSet(k,v){ try { localStorage.setItem('tts.'+k, v); } catch(e){} }
+function label(m){ return blind ? alias[m] : m; }
+
+function buildItems(cases){
+  const out = [], byGroup = {};
+  for (const c of cases){
+    const playlist = c.group && (c.group.includes(':') || c.group === 'stab_rep');
+    if (playlist){
+      if (!byGroup[c.group]){ byGroup[c.group] = {key:c.group, suite:c.suite, pieces:[], style:c.style}; out.push(byGroup[c.group]); }
+      byGroup[c.group].pieces.push(c);
+    } else out.push({key:c.id, suite:c.suite, pieces:[c], style:c.style});
+  }
+  return out;
+}
+
+function shuffleAliases(){
+  const ms = [...models].sort(() => Math.random() - .5);
+  alias = {}; ms.forEach((m,i) => alias[m] = 'Model ' + String.fromCharCode(65+i));
+}
+
+function render(){
+  const sel = $('#sel'); const cur = sel.value || localGet('model');
+  sel.innerHTML = models.map(m => `<option value="${m}">${label(m)}</option>`).join('');
+  if (cur && models.includes(cur)) sel.value = cur;
+  const suites = [...new Set(items.map(i => i.suite))];
+  $('#suites').innerHTML = ['all', ...suites].map(s => `<button data-s="${s}" class="${s===suite?'on':''}">${s}</button>`).join('');
+  $('#suites').querySelectorAll('button').forEach(b => b.onclick = () => { suite = b.dataset.s; localSet('suite', suite); render(); });
+  $('#models').innerHTML = models.length ? '<table><tr><th>model</th><th>median RTF</th><th>load s</th><th>emotion</th><th>voice</th><th>licence</th></tr>' +
+    models.map(m => { const i = D.models[m].info; return `<tr><td>${label(m)}</td><td>${blind?'?':(i.rtf_median??'—')}</td><td>${blind?'?':(i.load_s??'—')}</td><td>${blind?'?':(i.emotion_control??'—')}</td><td>${blind?'?':JSON.stringify(i.voices?.ru??'')}</td><td>${blind?'?':(i.licence??'—')}</td></tr>`; }).join('') + '</table>' : '';
+  const list = $('#list');
+  if (!models.length){ list.innerHTML = '<div class="empty">no model output in store/out yet</div>'; return; }
+  const vis = items.filter(it => suite === 'all' || it.suite === suite);
+  list.innerHTML = '';
+  for (const it of vis){
+    const card = document.createElement('div'); card.className = 'card';
+    const emo = it.style && it.style.emotion ? `<span class="chip">${it.style.emotion}</span>` : '';
+    const kind = it.key.includes(':') ? `<span class="chip">${it.key.split(':')[1]}</span>` : '';
+    card.innerHTML = `<div class="meta"><span class="chip">${it.suite}</span><span>${it.key}</span>${kind}${emo}<span>${it.pieces.length>1? it.pieces.length+' clips':''}</span></div>
+      <div class="text">${it.pieces.map((p,i) => `<span class="piece" data-i="${i}">${esc(p.text)}</span>`).join(' ')}</div>
+      <div class="row"><button class="play" title="play selected model">▶</button>${(blind ? Object.keys(alias).sort((a,b)=>alias[a]<alias[b]?-1:1) : models).map(m => mbtn(m,it)).join('')}</div>`;
+    card.querySelector('.play').onclick = e => play(it, $('#sel').value, card, e.target);
+    card.querySelectorAll('.mb').forEach(b => b.onclick = () => play(it, b.dataset.m, card, b));
+    list.appendChild(card);
+  }
+}
+
+function clipsOf(m, it){ return it.pieces.map(p => D.models[m].clips[p.id]); }
+function mbtn(m, it){
+  const cl = clipsOf(m, it); const have = cl.every(Boolean);
+  const err = cl.some(c => c && c.error);
+  const rtf = have && !blind ? (cl.reduce((a,c) => a + (c.synth_s||0), 0) / cl.reduce((a,c) => a + (c.audio_s||0), 0)).toFixed(2) : '';
+  return `<button class="mb ${err?'err':''}" data-m="${m}" ${have?'':'disabled'}>▶ ${esc(label(m))}${rtf?`<small>rtf ${rtf}</small>`:''}</button>`;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function stop(){
+  au.pause(); queue = [];
+  document.querySelectorAll('.piece.cur').forEach(e => e.classList.remove('cur'));
+  document.querySelectorAll('.mb.playing').forEach(e => e.classList.remove('playing'));
+}
+function play(it, m, card, btn){
+  stop();
+  if (!m || !clipsOf(m, it).every(Boolean)) return;
+  queue = it.pieces.map((p,i) => ({src:`/audio/${encodeURIComponent(m)}/${encodeURIComponent(p.id)}.wav`, i}));
+  qItem = card; if (btn && btn.classList.contains('mb')) btn.classList.add('playing');
+  next();
+}
+function next(){
+  qItem.querySelectorAll('.piece.cur').forEach(e => e.classList.remove('cur'));
+  const q = queue.shift();
+  if (!q){ document.querySelectorAll('.mb.playing').forEach(e => e.classList.remove('playing')); return; }
+  qItem.querySelector(`.piece[data-i="${q.i}"]`).classList.add('cur');
+  au.src = q.src; au.play();
+}
+au.onended = next;
+$('#stop').onclick = stop;
+$('#sel').onchange = e => localSet('model', e.target.value);
+$('#blind').onclick = () => { blind = !blind; $('#blind').classList.toggle('on', blind); $('#reveal').hidden = !blind; if (blind) shuffleAliases(); render(); };
+$('#reveal').onclick = () => alert(Object.entries(alias).map(([m,a]) => `${a} = ${m}`).sort().join('\n'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
+
+fetch('/api/data').then(r => r.json()).then(d => { D = d; models = Object.keys(d.models); items = buildItems(d.cases); shuffleAliases(); render(); });
+</script>
+</body>
+</html>
