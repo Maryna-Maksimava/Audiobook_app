@@ -88,6 +88,15 @@ services:
       DB_DSN: postgresql://pipeline_app:${PIPELINE_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
 
+  textprep:
+    <<: *svc
+    command: python -m ab_textprep
+    healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 5s }   # a loop, not a server: alive = process exists
+    environment:
+      PIPELINE_URL: http://pipeline:8000
+      BLOB_DIR: /data/blobs
+    volumes: ["../data/blobs:/data/blobs"]
+
 networks:
   edge: {}
   internal: {}

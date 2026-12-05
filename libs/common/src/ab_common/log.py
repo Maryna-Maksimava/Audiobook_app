@@ -33,6 +33,7 @@ def setup(service: str, level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [h]
     root.setLevel(level)
+    logging.getLogger("httpx").setLevel(logging.WARNING)   # one line per poll otherwise
     for n in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         lg = logging.getLogger(n)
         lg.handlers[:] = []

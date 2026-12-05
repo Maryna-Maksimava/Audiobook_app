@@ -20,7 +20,7 @@ lg = logging.getLogger("library.books")
 # Set by the gateway after the token check (S5). Until then the caller sends it.
 UserId = Annotated[uuid.UUID, Header(alias="X-User-Id")]
 
-COLS = "id, title, file_type, file_size, status, created_at"
+COLS = "id, title, file_type, file_size, status, language, created_at"
 
 
 @router.post("/books", status_code=201)

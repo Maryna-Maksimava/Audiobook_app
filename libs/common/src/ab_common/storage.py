@@ -5,6 +5,17 @@ import shutil
 from typing import BinaryIO
 
 
+def default() -> "Storage":
+    """The storage of this process, from BLOB_DIR."""
+    global _default
+    if _default is None:
+        _default = Storage(os.environ["BLOB_DIR"])
+    return _default
+
+
+_default = None
+
+
 class TooLarge(Exception):
     pass
 

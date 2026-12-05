@@ -275,4 +275,5 @@ erDiagram
 1. Closed 2026-12-05: `SEGMENT_AUDIO` key = `(segment_id, profile_id)`. Still open: canonical form of `params` (key order, defaults) and when old renders are deleted.
 2. Status columns: reference table (draft, shows up as a справочник) or PostgreSQL enum / CHECK.
 3. `JOB.model_code` / `voice_code` are text copies of `library` reference data; with render profiles the job also carries the profile hash + `params`. Accept as a cross-service copy, or give `pipeline` its own model table.
+5. `SEGMENT.paragraph` (paragraph number inside the chapter) exists in the skeleton SQL for the text layout in the player; add it to §3 with the full DDL.
 4. `PLAYBACK_POSITION` keyed by book only, valid while a book has exactly one owner (no sharing).
