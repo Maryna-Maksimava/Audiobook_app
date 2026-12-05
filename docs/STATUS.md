@@ -10,7 +10,7 @@ Kind: handoff / status. State 2026-12-05: skeleton S1–S4a run (upload → `ext
 | S2 `library` upload | upload stored on the volume, wrong type → 415, other user sees no books, `book.uploaded` arrives in RabbitMQ with the trace id of the HTTP request | `a42992d` |
 | S3 `pipeline` queue + worker protocol | curl as worker: claim, heartbeat, complete, fail, lease expiry → requeue, 3rd attempt → `failed` + event (`as-built.md` §8) | `16cc0b6` |
 | S4a `textprep` worker + manifest | test EPUB → 3 chapters, 80 sentences in the manifest, 4 `synth` jobs queued; broken EPUB → book `failed` (`as-built.md` §9) | `c1b61a9` |
-| Split into `extract` + `annotate` workers (D25) | same test book: annotate jobs run chapter by chapter, chunks 29, 30, 9, 12; broken EPUB → `book.failed` | this commit |
+| Split into `extract` + `annotate` workers (D25) | same test book: annotate jobs run chapter by chapter, chunks 29, 30, 9, 12; broken EPUB → `book.failed` | `68d3c02` |
 
 ## Next, in order
 
