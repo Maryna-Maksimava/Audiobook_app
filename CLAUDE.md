@@ -23,3 +23,4 @@ Self-hosted app: upload PDF / EPUB / DOCX → server pipeline → multi-voice, e
 ## Working rules
 - Commit eagerly, without asking: one commit per working step, after it was run. Git identity is repo-local (Maryna).
 - PNGs and `docs.zip` are not committed (`.gitignore`).
+- Remote `origin` = `git@github.com:Maryna-Maksimava/Audiobook_app.git`, branch `master`. This repo pushes with the key `~/.ssh/id_work` (GitHub account Maryna-Maksimava), set in the repo-local `core.sshCommand`; a new clone needs `git config core.sshCommand "ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes"`.
