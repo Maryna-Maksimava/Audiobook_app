@@ -1,6 +1,7 @@
 # Database — logical schema (draft v0)
 
-Level: entities, keys, relations. No DDL yet. Column lists are the minimum, types are indicative.
+Kind: area doc (design). State 2026-12-05: logical schema; SQL exists only for the skeleton tables (`as-built.md` §7).
+Level: entities, keys, relations. Column lists are the minimum, types are indicative.
 Related: `ARCHITECTURE.md`.
 
 ## 1. Layout

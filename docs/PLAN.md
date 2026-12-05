@@ -1,12 +1,14 @@
 # Plan (draft v0)
 
+Kind: plan. State 2026-12-05: phase 3 (skeleton) in work; current step in `STATUS.md`.
+
 Order (changed 2026-12-05, `ARCHITECTURE.md` D17, D18): design → spikes → skeleton → contracts + DDL → real workers → features → hardening.
 Rule: the system runs end to end from the skeleton; later phases replace simple parts, they do not add layers.
 Phases 2 and 3 below run in the order 3, 2. Phase 1: speed measured (`gpu_bench/results/REPORT.md`), listening ranking not done.
 
 | # | Phase | Output | Course item covered |
 |---|---|---|---|
-| 0 | **Architecture + DB design** (now) | `ARCHITECTURE.md`, `DB.md`, this plan; reviewed and agreed | architecture diagram, decomposition rationale, deployment diagram, logical DB schema |
+| 0 | **Architecture + DB design** (done) | `ARCHITECTURE.md`, `DB.md`, this plan; reviewed and agreed | architecture diagram, decomposition rationale, deployment diagram, logical DB schema |
 | 1 | Spikes (throwaway scripts) | measured speed (RTF) + Russian quality per TTS model; sentence splitter choice; extraction libraries + their licences | BA risks R1, R9 |
 | 2 | Contracts + DDL | OpenAPI per service, AsyncAPI for events; migrations, roles, seed scripts, data dictionary; indexes, views, triggers, functions | contracts; DDL in Git, 3NF, roles, seeds, high-grade DB items |
 | 3 | Walking skeleton | compose: gateway, `auth` (guest only), `library` upload, `pipeline` queue, simple `textprep` (plain split), real GPU `tts` worker (one model), web player polling the manifest | 3 services, gateway, broker, health endpoints, correlation id |

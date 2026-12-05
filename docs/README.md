@@ -1,0 +1,20 @@
+# Docs index
+
+Kind: index. State 2026-12-05: 7 docs.
+
+| Question | Doc |
+|---|---|
+| What must the app do | [SUMMARY.md](SUMMARY.md): requirements, taken from the BA document |
+| Which parts exist and why, decisions `D<n>`, open design points | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Which tables, keys, relations | [DB.md](DB.md) (logical schema; the SQL is in `db/migrations/`) |
+| How the running code works: containers, request path, events, storage, DB roles | [as-built.md](as-built.md) |
+| What runs today, what is next, what waits for a decision | [STATUS.md](STATUS.md) |
+| Phases and their order | [PLAN.md](PLAN.md) |
+| Which TTS models were measured | [../gpu_bench/results/REPORT.md](../gpu_bench/results/REPORT.md) |
+
+Rules for these docs:
+- `ARCHITECTURE.md` = the design (target). `as-built.md` = what the code does now, with exact names. A difference between them is listed in `as-built.md` "Differences from the design".
+- A decision is written once, in `ARCHITECTURE.md` §9; other docs cite `D<n>`.
+- State and next steps only in `STATUS.md`.
+- `as-built.md` is updated in the same commit as the code it describes.
+- Diagrams: Mermaid in the doc; `diagrams/*.svg` for presentations. PNG exports are not in Git.

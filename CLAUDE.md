@@ -3,9 +3,13 @@
 Self-hosted app: upload PDF / EPUB / DOCX → server pipeline → multi-voice, emotion-aware audiobook with a text-synced web player. Study project (BA thesis + Database and Microservices courses). Russian first, English second.
 
 ## Docs (read before code)
-- `docs/SUMMARY.md` requirements (from the BA document), `docs/ARCHITECTURE.md` components, flows, decisions `D<n>` (§9), open points (§10), `docs/DB.md` logical schema, `docs/PLAN.md` phases.
-- `gpu_bench/results/REPORT.md` measured TTS models; listening ranking not done.
-- A decision is defined once in `ARCHITECTURE.md` §9; elsewhere cite `D<n>`.
+- Index: `docs/README.md`. Design: `docs/ARCHITECTURE.md` (decisions `D<n>` in §9, open points §10), `docs/DB.md`. Running code: `docs/as-built.md`. State + next step + open owner questions: `docs/STATUS.md`.
+- `gpu_bench/results/REPORT.md` measured TTS models.
+
+## Docs are part of each step
+- Readers are people who study the system (thesis, course reports), not only agents: explain a mechanism in plain sentences, name the files and tables, add a Mermaid diagram where parts talk to each other.
+- Every code step updates `docs/as-built.md` (how it works now) and `docs/STATUS.md` (ran / next) in the same commit; a new decision goes to `ARCHITECTURE.md` §9; a new doc gets a row in `docs/README.md`.
+- Use the `write-doc` skill before writing or restructuring a doc (kind + dated state line, one owner doc per fact, sentence rules).
 
 ## Layout
 - `libs/common` (`ab_common`: app factory, config, log with trace id, migrate, events, storage), `services/{auth,library,pipeline}` (FastAPI), `workers/` (textprep, tts), `web/` (Vue), `db/migrations/<schema>/NNNN_*.sql`, `deploy/` (compose, nginx, postgres init).

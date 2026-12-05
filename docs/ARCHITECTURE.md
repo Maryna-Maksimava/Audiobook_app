@@ -1,6 +1,6 @@
 # Architecture (draft v0)
 
-Status: design draft, no code yet. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
+Kind: area doc (design). State 2026-12-05: design agreed up to D20; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
 Related: `DB.md` (logical schema), `PLAN.md` (phases).
 
 ## 1. Honest framing
