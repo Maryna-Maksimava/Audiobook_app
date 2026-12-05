@@ -260,10 +260,12 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D16 | Monorepo, uv workspace: `services/{auth,library,pipeline}`, `workers/{textprep,tts}`, `libs/common`, `web/`, `deploy/`, `db/migrations/<schema>/` |
 | D17 | Order: walking skeleton before contracts + full DDL (`PLAN.md`). Skeleton DB = only the tables the flow touches |
 | D18 | No fake `tts`: the skeleton runs a real GPU worker built on the `gpu_bench/adapters` interface. `textprep` starts simple (plain split), real extraction later |
+| D19 | Storage for now = one Docker volume (`blobs`), no S3 server. Code reaches it only through `ab_common.storage` (`put / open / delete`), nginx serves audio from it (D14), workers get and put blobs over HTTP through job URLs given by `pipeline` (keeps D8). S3 backend can be added behind the same interface |
+| D20 | First `tts` worker model = Qwen3-TTS 1.7B (instruct emotion, RTF 0.33, 5.3 GB; `gpu_bench/results/qwen3-tts.md`). No Russian preset voice: accepted for the skeleton. Final model choice waits for the listening ranking |
 
 ## 10. Open (not blocking the diagrams)
 
-1. Object storage. Proposed 2026-12-05 (not agreed): no S3 server; one Docker volume, served by nginx (`X-Accel-Redirect`), behind a small storage interface (`put / get / open`) so an S3 backend can be added later. Workers get and put blobs over HTTP through job URLs given by `pipeline` (keeps D8).
+1. Closed 2026-12-05: D19.
 4. Voice catalogue in `library` (current draft); `pipeline` gets model + voice in the event.
 5. Guest → Google upgrade: keep the same user id and attach the identity.
 

@@ -1,0 +1,88 @@
+# docker compose --env-file deploy/.env -f deploy/compose.yml up --build
+name: audiobook
+
+x-svc: &svc
+  image: audiobook-svc
+  build: { context: .., dockerfile: deploy/Dockerfile.svc }
+  networks: [internal]
+  restart: unless-stopped
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    rabbitmq: { condition: service_healthy }
+
+services:
+  gateway:
+    image: nginx:1.29-alpine
+    ports: ["${GATEWAY_PORT:-8090}:80"]
+    volumes: ["./nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    networks: [edge, internal]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: audiobook
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD}
+      AUTH_APP_PASSWORD: ${AUTH_APP_PASSWORD}
+      LIBRARY_APP_PASSWORD: ${LIBRARY_APP_PASSWORD}
+      PIPELINE_APP_PASSWORD: ${PIPELINE_APP_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d audiobook"]
+      interval: 2s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: audiobook
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes: ["mqdata:/var/lib/rabbitmq"]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      retries: 30
+
+  migrate:
+    image: audiobook-svc
+    build: { context: .., dockerfile: deploy/Dockerfile.svc }
+    command: python -m ab_common.migrate /app/db/migrations
+    environment:
+      MIGRATOR_DSN: postgresql://migrator:${MIGRATOR_PASSWORD}@postgres/audiobook
+    networks: [internal]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  auth:
+    <<: *svc
+    command: uvicorn ab_auth.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      DB_DSN: postgresql://auth_app:${AUTH_APP_PASSWORD}@postgres/audiobook
+      AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
+
+  library:
+    <<: *svc
+    command: uvicorn ab_library.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      DB_DSN: postgresql://library_app:${LIBRARY_APP_PASSWORD}@postgres/audiobook
+      AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
+
+  pipeline:
+    <<: *svc
+    command: uvicorn ab_pipeline.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      DB_DSN: postgresql://pipeline_app:${PIPELINE_APP_PASSWORD}@postgres/audiobook
+      AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
+
+networks:
+  edge: {}
+  internal: {}
+
+volumes:
+  pgdata: {}
+  mqdata: {}

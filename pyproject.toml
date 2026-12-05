@@ -1,0 +1,17 @@
+[project]
+name = "audiobookapp"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["ab-common", "ab-auth", "ab-library", "ab-pipeline"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["libs/*", "services/*"]
+
+[tool.uv.sources]
+ab-common = { workspace = true }
+ab-auth = { workspace = true }
+ab-library = { workspace = true }
+ab-pipeline = { workspace = true }

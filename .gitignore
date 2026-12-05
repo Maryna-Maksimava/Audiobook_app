@@ -1,3 +1,5 @@
 docs.zip
 __pycache__/
 *.png
+deploy/.env
+.venv/
