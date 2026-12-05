@@ -22,7 +22,7 @@ Everything still runs on **one machine** with one `docker compose up`.
 | `library` | HTTP service | schema `library` | upload, books, chapters, sentences, voices, settings, playback position, manifest for the player |
 | `pipeline` | HTTP service | schema `pipeline` | job queue + stage orchestration; later usage limits |
 | `extract` | worker (CPU) | nothing | file → raw text: chapters of paragraphs, no interpretation |
-| `annotate` | worker (CPU now; GPU when it uses an LLM, §12) | nothing | raw text → sentences with labels (dialogue, later speaker and emotion), chapter by chapter. Now a rules script |
+| `annotate` | worker (CPU now; GPU when it uses an LLM, §12) | nothing | text analysis in two steps: `analyse` the book once (book context), then `annotate` each chapter (sentences with labels: dialogue, later speaker and emotion). Now a rules script |
 | `tts` | worker (GPU) | nothing | annotated sentences → audio (AAC) + durations; one process per TTS model |
 | `web` | static files, served by the gateway | nothing | Vue app in the browser; player, library, upload |
 
@@ -171,7 +171,7 @@ sequenceDiagram
     G->>S: forward
 ```
 
-Job kinds (D25; the diagram above still shows the earlier two-worker flow, the current one is in `as-built.md` §8–9): `extract` = file → raw text, once per book. `annotate` = raw text → sentences + labels, one job per chapter, in chapter order. `synth` = sentences → audio, one job per chunk.
+Job kinds (D25; the diagram above still shows the earlier two-worker flow, the current one is in `as-built.md` §8–9): `extract` = file → raw text, once per book. `analyse` = raw text → book context, once per book. `annotate` = raw text + context → sentences + labels, one job per chapter, chapters in parallel. `synth` = sentences → audio, one job per chunk.
 
 ## 6. Job life cycle
 
@@ -267,7 +267,8 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D22 | The first `tts` worker runs as a host process (uv venv), not as a container: Docker on the dev PC has no NVIDIA runtime. It calls `pipeline` through the gateway |
 | D23 | The Vue app in `web/` is written by a separate design session (UX, appearance). The HTTP API is beta until then: it may change, no versioning yet |
 | D24 | Large results travel as files: a worker writes the file (`books/<id>/text.json`), the event carries the key, the consumer reads the file. `pipeline` cuts chunks (30 sentences, never across a chapter) from the sentence counts in the `extract` result |
-| D25 | Three worker types, one per stage: `extract` (file → raw text), `annotate` (raw text → sentences + labels), `tts` (annotated text → audio). `annotate` is a rules script now; its job contract is made for an LLM annotator later (§12): one chapter per job, chapters in order, a state file carried from chapter to chapter. Replaces the single `textprep` worker and the per-chunk `analyse` job |
+| D25 | Three worker types, one per stage: `extract` (file → raw text), `annotate` (raw text → sentences + labels), `tts` (annotated text → audio). `annotate` is a rules script now; its job contract is made for an LLM annotator later (§12). Replaces the single `textprep` worker and the per-chunk `analyse` job |
+| D26 | Annotation has two job kinds, both done by the `annotate` worker (owner, 2026-12-05). `analyse`, once per book: produces the book context (characters and their traits = the shared part of the prompt). `annotate`, once per chapter, all chapters queued together and independent of each other: uses the context, may report additions to it (`context_delta`, e.g. a new character). Replaces the chained per-chapter jobs with a state file of the first D25 version |
 
 ## 10. Open (not blocking the diagrams)
 
@@ -287,15 +288,16 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 
 Idea (owner, 2026-12-05): a small LLM prepares the text instead of the rules script. It splits the text into units for synthesis, marks who speaks each line, and keeps a list of the characters of the book, so each character can get its own voice.
 
-What is already in place for it (D25):
+What is already in place for it (D25, D26):
 
 | Piece | Now | With the LLM annotator |
 |---|---|---|
-| worker type `annotate` | rules: sentence split, dialogue flag | same job kind, other worker program; may run on the second GPU |
-| one job per chapter, in order | keeps the first chapter ready early | time to first audio (NFR-1) does not wait for the whole book |
-| `state_key` in the job (`books/<id>/annotate-state.json`) | not used | character list and what is known about them, read and rewritten per chapter |
+| worker type `annotate` | rules script | same job kinds, other worker program; may run on the second GPU |
+| job `analyse`, once per book → `books/<id>/context.json` | language, empty `characters` list | "analysis 0": the LLM reads the book and writes the characters with their traits; this file is the shared part of the prompt of every chapter job |
+| job `annotate`, one per chapter, all queued together | sentence split, dialogue flag | per chapter with the shared context; chapters run in parallel on as many workers as exist |
+| `context_delta` in the `annotate` result | `null` | additions found in a chapter (a new character, a new trait) |
 | `speaker`, `emotion` fields in `text/<chapter>.json` | `null` | filled |
-| `annotator` field in the file | `rules-1` | model name + prompt version, so results can be compared |
+| `annotator` / `analyser` field in the files | `rules-1` | model name + prompt version, so results can be compared |
 
 To design when this starts:
 
@@ -303,7 +305,8 @@ To design when this starts:
 |---|---|
 | Which model, on which GPU, next to the `tts` model | 3080 Ti holds Qwen3-TTS 1.7B (5.3 GB); the 3080 10 GB is free |
 | Character tables in `library` (character, alias, voice per character) and the event that carries them | `DB.md` has only narrator and dialogue voice per book; BA scope lists per-character voices as out of scope |
-| A character recognised late (chapter 5 shows who spoke in chapter 2) | re-annotate and re-render, or accept |
+| Who merges `context_delta` into the context, and what happens to chapters annotated with the older context | options: a merge job after each chapter; re-annotate affected chapters; or accept. Chapters run in parallel, so two chapters can report the same new character |
+| How much of the book `analyse` reads before the first chapter may start | the whole book delays the first audio (NFR-1: 30 s); alternative: first chapters only, the rest arrives as deltas |
 | Fallback when the LLM output is not valid | the rules annotator for that chapter |
 | Relation to the emotion classifier (BA US-07, US-21) | the classifier comparison (rules, TF-IDF, RuBERT, LLM) can run inside `annotate`; the BA metric stays macro-F1 on the hand-labelled set |
 | Synthesis unit | now sentence; the LLM may propose longer units (`gpu_bench/results/REPORT.md` Q4, Q6) |

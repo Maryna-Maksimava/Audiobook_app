@@ -29,24 +29,22 @@ async def on_book_uploaded(c, p: dict) -> None:
 
 
 # ---- what follows a finished job ------------------------------------------------------------
-# Stages: extract (file -> raw text) -> annotate (raw text -> sentences + labels, per chapter)
+# Stages: extract (file -> raw text, per book)
+#         -> analyse (raw text -> book context: what holds for the whole book, per book)
+#         -> annotate (raw text + context -> sentences + labels, per chapter, in parallel)
 #         -> synth (sentences -> audio, per chunk).
 
-def cut_chunks(chapter: int, sentences: int, first_seq: int) -> list[dict]:
-    """Chunks of CHUNK_SENTENCES inside one chapter."""
-    return [{"seq": first_seq + n, "chapter": chapter, "first_sentence": first,
+def cut_chunks(chapter: int, sentences: int) -> list[dict]:
+    """Chunks of CHUNK_SENTENCES inside one chapter; idx = number of the chunk inside the chapter."""
+    return [{"chapter": chapter, "idx": n, "first_sentence": first,
              "sentence_count": min(CHUNK_SENTENCES, sentences - first)}
             for n, first in enumerate(range(0, sentences, CHUNK_SENTENCES))]
 
 
-async def queue_annotate(c, job: dict, chapter: int, base: dict) -> None:
-    """Annotation runs chapter by chapter, in order: chapter 0 is ready for synthesis first, and a later
-    annotator can carry what it learned (characters) from one chapter to the next."""
-    await c.execute(
-        "insert into job (kind, book_id, owner_id, priority, payload, trace_id) values ('annotate', %s, %s, %s, %s, %s)",
-        (job["book_id"], job["owner_id"], chapter,
-         Jsonb({**base, "chapter": chapter, "text_key": f"books/{job['book_id']}/text/{chapter:04d}.json"}),
-         job["trace_id"]))
+def reading_order(chapter: int, idx: int = 0) -> int:
+    """Job priority that follows the book: chapters finish annotation in any order, synthesis still
+    takes the earliest text first."""
+    return chapter * 1000 + idx
 
 
 async def after_extract(c, job: dict, result: dict) -> None:
@@ -54,55 +52,65 @@ async def after_extract(c, job: dict, result: dict) -> None:
     await events.emit(c, "book.extracted", {
         "book_id": str(job["book_id"]), "title": result.get("title"), "language": result["language"],
         "chapters": [{"title": ch["title"]} for ch in chapters]})
-    await queue_annotate(c, job, 0, {
-        "raw_key": result["raw_key"], "language": result["language"], "chapter_count": len(chapters),
-        "state_key": f"books/{job['book_id']}/annotate-state.json",
-        "profile": job["payload"].get("profile")})
+    await c.execute(
+        "insert into job (kind, book_id, owner_id, payload, trace_id) values ('analyse', %s, %s, %s, %s)",
+        (job["book_id"], job["owner_id"],
+         Jsonb({"raw_key": result["raw_key"], "chapter_count": len(chapters),
+                "context_key": f"books/{job['book_id']}/context.json",
+                "profile": job["payload"].get("profile")}), job["trace_id"]))
+
+
+async def after_analyse(c, job: dict, result: dict) -> None:
+    """The book context exists: every chapter can be annotated, independently of the others."""
+    p = job["payload"]
+    for chapter in range(p["chapter_count"]):
+        await c.execute(
+            "insert into job (kind, book_id, owner_id, priority, payload, trace_id) "
+            "values ('annotate', %s, %s, %s, %s, %s)",
+            (job["book_id"], job["owner_id"], reading_order(chapter),
+             Jsonb({"raw_key": p["raw_key"], "context_key": result["context_key"], "chapter": chapter,
+                    "text_key": f"books/{job['book_id']}/text/{chapter:04d}.json",
+                    "profile": p.get("profile")}), job["trace_id"]))
 
 
 async def after_annotate(c, job: dict, result: dict) -> None:
     p = job["payload"]
     profile = p.get("profile") or {}
-    first_seq = (await (await c.execute(
-        "select coalesce(max(seq) + 1, 0) as n from chunk where book_id = %s", (job["book_id"],))).fetchone())["n"]
-    chunks = cut_chunks(p["chapter"], result["sentences"], first_seq)
+    chunks = cut_chunks(p["chapter"], result["sentences"])
     for ch in chunks:
         row = await (await c.execute(
-            "insert into chunk (book_id, seq, chapter, first_sentence, sentence_count) "
+            "insert into chunk (book_id, chapter, idx, first_sentence, sentence_count) "
             "values (%s, %s, %s, %s, %s) returning id",
-            (job["book_id"], ch["seq"], ch["chapter"], ch["first_sentence"], ch["sentence_count"]))).fetchone()
-        await c.execute(   # chunk order = priority
+            (job["book_id"], ch["chapter"], ch["idx"], ch["first_sentence"], ch["sentence_count"]))).fetchone()
+        await c.execute(
             "insert into job (kind, book_id, owner_id, chunk_id, priority, model_code, payload, trace_id) "
             "values ('synth', %s, %s, %s, %s, %s, %s, %s)",
-            (job["book_id"], job["owner_id"], row["id"], ch["seq"], profile.get("model"),
-             Jsonb({"text_key": result["text_key"], "profile": profile, **ch}), job["trace_id"]))
-    last = p["chapter"] + 1 >= p["chapter_count"]
+            (job["book_id"], job["owner_id"], row["id"], reading_order(ch["chapter"], ch["idx"]),
+             profile.get("model"), Jsonb({"text_key": result["text_key"], "profile": profile, **ch}),
+             job["trace_id"]))
     await events.emit(c, "chapter.annotated", {
         "book_id": str(job["book_id"]), "chapter": p["chapter"], "text_key": result["text_key"],
-        "chunks": chunks, "last": last})
-    if not last:
-        base = {k: p[k] for k in ("raw_key", "language", "chapter_count", "state_key", "profile")}
-        await queue_annotate(c, job, p["chapter"] + 1, base)
+        "chunks": chunks})
 
 
 async def after_synth(c, job: dict, result: dict) -> None:
     p = job["payload"]
     await events.emit(c, "chunk.ready", {
-        "book_id": str(job["book_id"]), "seq": p["seq"], "chapter": p["chapter"],
+        "book_id": str(job["book_id"]), "chapter": p["chapter"], "idx": p["idx"],
         "profile": p.get("profile"), "segments": result["segments"]})
 
 
-AFTER = {"extract": after_extract, "annotate": after_annotate, "synth": after_synth}
+AFTER = {"extract": after_extract, "analyse": after_analyse, "annotate": after_annotate, "synth": after_synth}
 
 
 async def emit_failed(c, job: dict) -> None:
     p = job["payload"]
     if job["kind"] == "synth":
         await events.emit(c, "chunk.failed", {
-            "book_id": str(job["book_id"]), "seq": p.get("seq"), "chapter": p.get("chapter"),
+            "book_id": str(job["book_id"]), "chapter": p.get("chapter"), "idx": p.get("idx"),
             "first_sentence": p.get("first_sentence"), "sentence_count": p.get("sentence_count"),
             "profile": p.get("profile"), "error": job["error"]})
-    else:   # no text -> nothing to play: the book fails (annotate: the chapters after this one never come)
+    else:   # no text -> the book fails (skeleton rule also for one failed chapter)
         await events.emit(c, "book.failed", {"book_id": str(job["book_id"]), "stage": job["kind"],
                                              "chapter": p.get("chapter"), "error": job["error"]})
 
