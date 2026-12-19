@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-05: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); S4b (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); S4b (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -12,20 +12,21 @@ Kind: handoff / status. State 2026-12-05: skeleton S1–S4a run (upload → `ext
 | S4a `textprep` worker + manifest | test EPUB → 3 chapters, 80 sentences in the manifest, 4 `synth` jobs queued; broken EPUB → book `failed` (`as-built.md` §9) | `c1b61a9` |
 | Split into `extract` + `annotate` workers (D25) | same test book: annotate jobs run chapter by chapter, chunks 29, 30, 9, 12; broken EPUB → `book.failed` | `68d3c02` |
 | Book-level `analyse` + parallel `annotate` (D26) | same test book: `analyse` once, 3 `annotate` jobs queued together, chunk numbering per chapter | `3dc44b7` |
+| Design session (D23), C1 first part | 13 screens on the design canvas (10 phone, 3 desktop, Russian); `docs/web-api.md`: screen → endpoint table, answer shapes, polling with `ETag`, list of missing backend pieces | — |
 
 ## Next, in order
 
 | Step | Content |
 |---|---|
 | S4b | `workers/tts`: host process, Qwen3-TTS 1.7B (D20, D22), audio per sentence in AAC; `library` consumes `chunk.ready`; render profile table (D15) |
-| C1 | for the design session (D23): `docs/web-api.md` (screens → endpoints, manifest shape, polling), a seed book with audio |
+| C1 | rest: a seed book with audio, for the web app to play without the GPU |
 | S5 | `auth`: guest sign-in, token check at the gateway |
-| S6 | `web`: separate design session (D23) |
+| S6 | `web`: the Vue app, built from the canvas screens and `web-api.md` (D23) |
 | S7 | end-to-end script, worker-kill test |
 
 ## Waits for the owner
 
-Nothing. Answered 2026-12-05: D21–D24.
+Three API proposals from the design session, `web-api.md` §8 (also `ARCHITECTURE.md` §10 points 6–8): synthesis waits for the voices; manifest split + `ETag`; guest button on the sign-in screen. Answered earlier: D21–D24 (2026-12-05).
 
 ## Hazards
 

@@ -275,6 +275,9 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 1. Closed 2026-12-05: D19.
 4. Voice catalogue in `library` (current draft); `pipeline` gets model + voice in the event.
 5. Guest → Google upgrade: keep the same user id and attach the identity.
+6. Synthesis starts only after the user sets the voices (`PUT /books/{id}/voices`, event `book.voices_set`); the same event serves the voice switch. Proposal: `web-api.md` §5.
+7. Manifest split into book summary + one chapter per request, polled with `ETag`. Proposal: `web-api.md` §6.
+8. Guest button on the sign-in screen (D6). Proposal: `web-api.md` §8.
 
 ## 11. Differences from the BA document
 

@@ -1,6 +1,6 @@
 # Docs index
 
-Kind: index. State 2026-12-05: 7 docs.
+Kind: index. State 2026-12-19: 8 docs.
 
 | Question | Doc |
 |---|---|
@@ -8,6 +8,7 @@ Kind: index. State 2026-12-05: 7 docs.
 | Which parts exist and why, decisions `D<n>`, open design points | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Which tables, keys, relations | [DB.md](DB.md) (logical schema; the SQL is in `db/migrations/`) |
 | How the running code works: containers, request path, events, storage, DB roles | [as-built.md](as-built.md) |
+| Which HTTP calls each screen of the web app makes, answer shapes, polling | [web-api.md](web-api.md) (beta contract, D23) |
 | What runs today, what is next, what waits for a decision | [STATUS.md](STATUS.md) |
 | Phases and their order | [PLAN.md](PLAN.md) |
 | Which TTS models were measured | [../gpu_bench/results/REPORT.md](../gpu_bench/results/REPORT.md) |

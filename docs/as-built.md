@@ -288,7 +288,7 @@ Book status: `uploaded` → `ready` (chapter list known; sentences and audio arr
                              "is_dialogue": false, "emotion": null, "audio": null}]}]}
 ```
 
-A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; a way to ask only for changes is not designed.
+A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; the proposed replacement (book summary + one chapter per request, `ETag`) is in `web-api.md` §6.
 
 Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → 3 attempts, book `failed`; another user gets 404 on the manifest.
 
