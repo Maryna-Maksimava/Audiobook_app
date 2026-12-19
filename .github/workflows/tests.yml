@@ -25,6 +25,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
+      - name: OpenAPI files in docs/api match the code
+        run: uv run python tools/export_openapi.py --check
       - run: make cov
 
   integration:

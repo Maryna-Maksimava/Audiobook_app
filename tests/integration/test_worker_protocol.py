@@ -39,8 +39,12 @@ def _status(pipe, job):
     return next(j for j in jobs(pipe, job["book_id"]) if j["id"] == job["id"])
 
 
-def test_claim_of_a_kind_without_jobs_is_204(pipe):
-    assert _claim(pipe, "w-none", kinds=("no-such-kind",)).status_code == 204
+def test_claim_with_nothing_to_give_is_204(pipe):
+    assert _claim(pipe, "w-none", kinds=()).status_code == 204
+
+
+def test_claim_of_an_unknown_kind_is_refused(pipe):
+    assert _claim(pipe, "w-none", kinds=("no-such-kind",)).status_code == 422
 
 
 def test_claim_heartbeat_complete(pipe, synth_book):

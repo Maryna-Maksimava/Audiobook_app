@@ -31,10 +31,13 @@ test-int: deploy/.env
 	if [ $$s -ne 0 ]; then $(DCT) logs --tail=80 library pipeline extract annotate; fi; \
 	if [ -z "$(KEEP)" ]; then $(DCT) down -v; rm -rf data/test-blobs; fi; exit $$s
 test-all: test test-int
+openapi:                       ## write docs/api/<service>.json from the code (OpenAPI 3.0)
+	uv run python tools/export_openapi.py
+
 cov:
 	uv run pytest tests/unit --cov=ab_common --cov=ab_pipeline --cov=ab_library --cov=ab_textprep --cov-report=term-missing
 
 health:
 	@for s in auth library pipeline; do curl -sS -i localhost:$${GATEWAY_PORT:-8090}/api/$$s/health | grep -iE 'x-request-id|^\{'; echo; done
 
-.PHONY: up down wipe ps logs health test test-int test-all cov
+.PHONY: openapi up down wipe ps logs health test test-int test-all cov

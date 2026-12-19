@@ -1,0 +1,1086 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "audiobookapp library",
+    "description": "Books of a user: upload, list, status and progress, the text by chapter, delete.\n\nBehind the gateway at `/api/library`. The caller is named by the header `X-User-Id`; from step S5 the\ngateway sets it after checking the access token, until then the client sends it (do not expose the port).\nA book of another user answers 404, the same as a book that does not exist.\n\nRead endpoints send an `ETag`; send it back in `If-None-Match` and the answer is `304` while nothing changed.\nScreens and polling: `docs/web-api.md`. How it works inside: `docs/as-built.md` §4, §9.",
+    "version": "0.1.0-beta"
+  },
+  "servers": [
+    {
+      "url": "/api/library",
+      "description": "through the gateway"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "description": "Liveness and database check; used by Docker health checks and `make health`.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the database does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books": {
+      "post": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Upload",
+        "description": "Store an uploaded book and start text extraction (event `book.uploaded`).",
+        "operationId": "upload_books_post",
+        "parameters": [
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_books_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "file larger than 100 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "not pdf, epub or docx, or content does not match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "books"
+        ],
+        "summary": "List Books",
+        "description": "The caller's books, newest first, with progress. Poll every 5 s while a book is not finished.",
+        "operationId": "list_books_books_get",
+        "parameters": [
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "description": "ETag of the copy the client has",
+              "title": "If-None-Match",
+              "type": "string",
+              "nullable": true
+            },
+            "description": "ETag of the copy the client has"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Book"
+                  },
+                  "title": "Response List Books Books Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}": {
+      "get": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Get Book",
+        "description": "One book with its chapter summaries (D28). Poll every 3 s with If-None-Match.",
+        "operationId": "get_book_books__book_id__get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "description": "ETag of the copy the client has",
+              "title": "If-None-Match",
+              "type": "string",
+              "nullable": true
+            },
+            "description": "ETag of the copy the client has"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "not changed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Delete Book",
+        "description": "Delete the book with its text and files; `pipeline` cancels its unfinished jobs (event `book.deleted`).\nCannot be undone.",
+        "operationId": "delete_book_books__book_id__delete",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/chapters/{position}": {
+      "get": {
+        "tags": [
+          "text"
+        ],
+        "summary": "Chapter",
+        "description": "The sentences of one chapter with their audio (D28). Poll every 3 s with If-None-Match while some\nsentences have no audio. The ETag is the book's change counter.",
+        "operationId": "chapter_books__book_id__chapters__position__get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "description": "ETag of the copy the client has",
+              "title": "If-None-Match",
+              "type": "string",
+              "nullable": true
+            },
+            "description": "ETag of the copy the client has"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Chapter"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "not changed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/manifest": {
+      "get": {
+        "tags": [
+          "text"
+        ],
+        "summary": "Manifest",
+        "description": "The whole book in one answer. Replaced by /books/{id} + /books/{id}/chapters/{n} (D28);\nremoved when the web app uses those.",
+        "operationId": "manifest_books__book_id__manifest_get",
+        "deprecated": true,
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Audio": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "duration_ms"
+        ],
+        "title": "Audio"
+      },
+      "Body_upload_books_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_books_post"
+      },
+      "Book": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "file_type": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "epub",
+              "docx"
+            ],
+            "title": "File Type"
+          },
+          "file_size": {
+            "type": "integer",
+            "title": "File Size",
+            "description": "bytes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploaded",
+              "extracting",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string",
+            "enum": [
+              "ru",
+              "en"
+            ],
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "change counter; the ETag of the book answers"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "voices": {
+            "description": "null until the user chose the voices (D27)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Voices"
+              }
+            ],
+            "nullable": true
+          },
+          "position": {
+            "description": "where the user stopped; null until saved",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              }
+            ],
+            "nullable": true
+          },
+          "failure": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Failure"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "file_type",
+          "file_size",
+          "status",
+          "created_at",
+          "version",
+          "progress"
+        ],
+        "title": "Book"
+      },
+      "BookDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "file_type": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "epub",
+              "docx"
+            ],
+            "title": "File Type"
+          },
+          "file_size": {
+            "type": "integer",
+            "title": "File Size",
+            "description": "bytes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploaded",
+              "extracting",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string",
+            "enum": [
+              "ru",
+              "en"
+            ],
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "change counter; the ETag of the book answers"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "voices": {
+            "description": "null until the user chose the voices (D27)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Voices"
+              }
+            ],
+            "nullable": true
+          },
+          "position": {
+            "description": "where the user stopped; null until saved",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              }
+            ],
+            "nullable": true
+          },
+          "failure": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Failure"
+              }
+            ],
+            "nullable": true
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterSummary"
+            },
+            "type": "array",
+            "title": "Chapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "file_type",
+          "file_size",
+          "status",
+          "created_at",
+          "version",
+          "progress",
+          "chapters"
+        ],
+        "title": "BookDetail"
+      },
+      "Chapter": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text_ready": {
+            "type": "boolean",
+            "title": "Text Ready"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "position",
+          "title",
+          "text_ready",
+          "segments"
+        ],
+        "title": "Chapter"
+      },
+      "ChapterSummary": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "title": "Position",
+            "description": "0, 1, …; used in /books/{id}/chapters/{position}"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "first_line": {
+            "title": "First Line",
+            "description": "first sentence that is not the title",
+            "type": "string",
+            "nullable": true
+          },
+          "text_ready": {
+            "type": "boolean",
+            "title": "Text Ready"
+          },
+          "segments": {
+            "type": "integer",
+            "title": "Segments"
+          },
+          "segments_ready": {
+            "type": "integer",
+            "title": "Segments Ready"
+          },
+          "segments_failed": {
+            "type": "integer",
+            "title": "Segments Failed"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "description": "sum of the audio durations, when all is synthesised",
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "position",
+          "title",
+          "text_ready",
+          "segments",
+          "segments_ready",
+          "segments_failed"
+        ],
+        "title": "ChapterSummary"
+      },
+      "Error": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Error"
+      },
+      "Failure": {
+        "properties": {
+          "stage": {
+            "title": "Stage",
+            "description": "job kind that failed: extract, analyse or annotate",
+            "type": "string",
+            "nullable": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "no_text_layer, bad_file, type_not_supported, lease_expired, internal"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "description": "attempts used; 1 for errors that cannot pass on a retry",
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "Failure",
+        "description": "Why a book failed. `code` is mapped to a Russian text by the web app."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "ok, or degraded when the database does not answer (then 503)"
+          },
+          "db_role": {
+            "title": "Db Role",
+            "description": "database role of the service (D13: one per schema)",
+            "type": "string",
+            "nullable": true
+          },
+          "db": {
+            "title": "Db",
+            "description": "the database error, when degraded",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "status"
+        ],
+        "title": "Health"
+      },
+      "Position": {
+        "properties": {
+          "chapter": {
+            "type": "integer",
+            "title": "Chapter"
+          },
+          "segment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Segment Id"
+          },
+          "offset_ms": {
+            "type": "integer",
+            "title": "Offset Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chapter",
+          "segment_id",
+          "offset_ms"
+        ],
+        "title": "Position"
+      },
+      "Progress": {
+        "properties": {
+          "chapters": {
+            "type": "integer",
+            "title": "Chapters",
+            "description": "chapters found by extraction; 0 until then"
+          },
+          "chapters_annotated": {
+            "type": "integer",
+            "title": "Chapters Annotated",
+            "description": "chapters whose sentences are stored"
+          },
+          "segments": {
+            "type": "integer",
+            "title": "Segments",
+            "description": "sentences stored so far"
+          },
+          "segments_ready": {
+            "type": "integer",
+            "title": "Segments Ready",
+            "description": "sentences with audio (0 until the tts worker exists)"
+          },
+          "segments_failed": {
+            "type": "integer",
+            "title": "Segments Failed",
+            "description": "sentences whose synthesis failed 3 times"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chapters",
+          "chapters_annotated",
+          "segments",
+          "segments_ready",
+          "segments_failed"
+        ],
+        "title": "Progress"
+      },
+      "Segment": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position",
+            "description": "inside the chapter, from 0"
+          },
+          "paragraph": {
+            "type": "integer",
+            "title": "Paragraph",
+            "description": "paragraph number inside the chapter"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "is_dialogue": {
+            "type": "boolean",
+            "title": "Is Dialogue"
+          },
+          "emotion": {
+            "title": "Emotion",
+            "type": "string",
+            "enum": [
+              "neutral",
+              "joy",
+              "sadness",
+              "surprise",
+              "fear",
+              "anger"
+            ],
+            "nullable": true
+          },
+          "audio": {
+            "description": "null while the sentence waits for synthesis",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Audio"
+              }
+            ],
+            "nullable": true
+          },
+          "failed": {
+            "type": "boolean",
+            "title": "Failed",
+            "description": "synthesis failed 3 times; the player skips it",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "paragraph",
+          "text",
+          "is_dialogue"
+        ],
+        "title": "Segment",
+        "description": "One sentence."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Voices": {
+        "properties": {
+          "narrator": {
+            "type": "string",
+            "title": "Narrator"
+          },
+          "dialogue": {
+            "title": "Dialogue",
+            "type": "string",
+            "nullable": true
+          },
+          "emotions": {
+            "type": "boolean",
+            "title": "Emotions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "narrator",
+          "dialogue",
+          "emotions"
+        ],
+        "title": "Voices"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "books",
+      "description": "upload, list, one book, delete"
+    },
+    {
+      "name": "text",
+      "description": "chapters and sentences for the player"
+    },
+    {
+      "name": "health",
+      "description": "service check"
+    }
+  ]
+}

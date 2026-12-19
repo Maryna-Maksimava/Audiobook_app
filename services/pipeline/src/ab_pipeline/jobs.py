@@ -2,6 +2,8 @@
 import asyncio
 import logging
 import uuid
+from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
@@ -153,36 +155,83 @@ async def sweeper(app) -> None:
 
 # ---- worker protocol ------------------------------------------------------------------------
 
+Kind = Literal["extract", "analyse", "annotate", "synth"]
+LEASE_S = Field(60, ge=1, le=3600, description="seconds the lease lasts unless extended")
+WORKER = Field(description="name of the worker process, unique while it runs (e.g. extract-1)")
+
+
 class Claim(BaseModel):
-    worker: str
-    kinds: list[str]
-    models: list[str] = []
-    lease_s: int = Field(60, ge=1, le=3600)
+    worker: str = WORKER
+    kinds: list[Kind] = Field(description="job kinds this worker can do")
+    models: list[str] = Field([], description="synth only: TTS models this worker has loaded")
+    lease_s: int = LEASE_S
 
 
 class Beat(BaseModel):
-    worker: str
-    lease_s: int = Field(60, ge=1, le=3600)
+    worker: str = WORKER
+    lease_s: int = LEASE_S
 
 
 class Done(BaseModel):
-    worker: str
-    result: dict
+    worker: str = WORKER
+    result: dict = Field(description="output of the job; its shape depends on the kind (as-built.md §8, §9)")
 
 
 class Failed(BaseModel):
-    worker: str
-    error: str
-    code: str = "internal"      # shown to the user: no_text_layer, bad_file, ...
-    retry: bool = True          # False: the same input fails the same way, do not try again
+    worker: str = WORKER
+    error: str = Field(description="what went wrong, for the log (cut to 500 characters by the worker)")
+    code: str = Field("internal", description="shown to the user: no_text_layer, bad_file, "
+                                              "type_not_supported, internal")
+    retry: bool = Field(True, description="false: the same input fails the same way, fail the job at once")
+
+
+class Lease(BaseModel):
+    """A job given to a worker."""
+    id: uuid.UUID
+    kind: Kind
+    book_id: uuid.UUID
+    attempts: int = Field(description="this attempt's number, from 1")
+    lease_until: datetime
+    payload: dict = Field(description="input of the job: file keys, chapter, sentences …")
+
+
+class Extended(BaseModel):
+    lease_until: datetime
+
+
+class Status(BaseModel):
+    status: Literal["done", "queued", "failed"] = Field(
+        description="after fail: queued = will be tried again, failed = no more attempts")
+
+
+class JobRow(BaseModel):
+    id: uuid.UUID
+    kind: Kind
+    status: Literal["queued", "leased", "done", "failed", "cancelled"]
+    priority: int
+    attempts: int
+    worker: str | None
+    lease_until: datetime | None
+    error: str | None
+    error_code: str | None
+
+
+class Error(BaseModel):
+    detail: str
+
+
+LOST = {409: {"model": Error, "description": "the worker does not hold the lease (expired, cancelled or "
+                                             "given to another worker): stop and drop the work"}}
 
 
 def _job_view(j: dict) -> dict:
     return {k: j[k] for k in ("id", "kind", "book_id", "attempts", "lease_until", "payload")}
 
 
-@router.post("/jobs/claim")
+@router.post("/jobs/claim", response_model=Lease, tags=["worker protocol"],
+             responses={204: {"description": "no job of these kinds is waiting"}})
 async def claim(request: Request, body: Claim):
+    """Take the most urgent waiting job of the given kinds (lowest priority number, then oldest)."""
     async with request.app.state.db.connection() as c:
         j = await (await c.execute("select * from claim_job(%s, %s, %s, %s)",
                                    (body.worker, body.kinds, body.models, body.lease_s))).fetchone()
@@ -193,8 +242,9 @@ async def claim(request: Request, body: Claim):
     return _job_view(j)
 
 
-@router.post("/jobs/{job_id}/heartbeat")
+@router.post("/jobs/{job_id}/heartbeat", response_model=Extended, tags=["worker protocol"], responses=LOST)
 async def heartbeat(request: Request, job_id: uuid.UUID, body: Beat):
+    """Extend the lease while working; the worker library sends it every third of the lease."""
     async with request.app.state.db.connection() as c:
         j = await (await c.execute(
             "update job set lease_until = now() + make_interval(secs => %s), updated_at = now() "
@@ -205,8 +255,10 @@ async def heartbeat(request: Request, job_id: uuid.UUID, body: Beat):
     return j
 
 
-@router.post("/jobs/{job_id}/complete")
+@router.post("/jobs/{job_id}/complete", response_model=Status, tags=["worker protocol"],
+             responses={**LOST, 422: {"model": Error, "description": "the result does not fit the job kind"}})
 async def complete(request: Request, job_id: uuid.UUID, body: Done):
+    """Report the result. In the same transaction `pipeline` queues the next stage and writes its event."""
     async with request.app.state.db.connection() as c:  # one transaction: job, attempt, next jobs, event
         j = await (await c.execute(
             "update job set status = 'done', result = %s, lease_until = null, updated_at = now() "
@@ -225,8 +277,10 @@ async def complete(request: Request, job_id: uuid.UUID, body: Done):
     return {"status": "done"}
 
 
-@router.post("/jobs/{job_id}/fail")
+@router.post("/jobs/{job_id}/fail", response_model=Status, tags=["worker protocol"], responses=LOST)
 async def fail(request: Request, job_id: uuid.UUID, body: Failed):
+    """Report a failed attempt. The job goes back to the queue, or fails after 3 attempts or when
+    `retry` is false; then `book.failed` or `chunk.failed` is published."""
     async with request.app.state.db.connection() as c:
         j = await (await c.execute(
             "update job set status = case when attempts >= %s or not %s then 'failed' else 'queued' end, "
@@ -244,9 +298,9 @@ async def fail(request: Request, job_id: uuid.UUID, body: Failed):
     return {"status": j["status"]}
 
 
-@router.get("/jobs")
+@router.get("/jobs", response_model=list[JobRow], tags=["debug"])
 async def list_jobs(request: Request, book_id: uuid.UUID):
-    """Debug view, beta."""
+    """All jobs of a book. Debug view for tests, beta; closed to the outside with S5."""
     async with request.app.state.db.connection() as c:
         return await (await c.execute(
             "select id, kind, status, priority, attempts, worker, lease_until, error, error_code from job "

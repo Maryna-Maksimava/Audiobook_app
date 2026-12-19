@@ -8,6 +8,8 @@ The screens are on the design canvas [Audiobook app — design](https://claude.a
 
 ## 1. Conventions
 
+The exact schemas of what exists are in `docs/api/<service>.json` (OpenAPI 3.0, made from the code, `as-built.md` §12); this doc is the plan for the screens, including calls not written yet.
+
 | Item | Rule |
 |---|---|
 | Base path | `/api/<service>/…` through the gateway (`as-built.md` §3). The web app calls `auth` and `library` only, never `pipeline` |

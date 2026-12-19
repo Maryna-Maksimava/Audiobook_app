@@ -362,6 +362,7 @@ What they check:
 | `integration/test_health.py` | the three routes of the gateway, `/health` with the DB role of each service, request id replaced by the gateway |
 | `integration/test_upload.py` | 415 for a wrong extension or wrong first bytes, 413 above 100 MB, nothing stored after a refusal; another user sees no book and gets 404 (NFR-4, NFR-5) |
 | `integration/test_delete.py` | delete of a prepared book: `204`, then 404 on the book and its chapters, the files folder is gone, `synth` jobs `cancelled`; delete right after upload leaves no open job; another user gets 404 |
+| `unit/test_openapi.py` | 3.1 → 3.0 rewrite rules; the three documents are valid OpenAPI 3.0, every operation has a tag and a text; `docs/api/` matches the code (§12) |
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
@@ -396,3 +397,18 @@ Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, 
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |
 | `synth` jobs are created when the user sets the voices, event `book.voices_set` (D27) | created right after `annotate`, with the profile of `book.uploaded` | S4b |
 | `/manifest` removed (D28) | kept, marked deprecated, next to the two new calls | S6 (when the web app uses the new calls) |
+
+## 12. API documentation (OpenAPI 3.0)
+
+Each service describes its HTTP API in an OpenAPI 3.0 document, made from the code: routes, the Pydantic models of requests and answers (`ab_library/schemas.py`, the models in `ab_pipeline/jobs.py`), docstrings and the `description` and `tags` given to `create_app` in each `main.py`. Nobody writes the document by hand, so it cannot drift from the code.
+
+| Where | What |
+|---|---|
+| `http://localhost:8090/api/<service>/docs` | Swagger UI of a running service, with "Try it out" |
+| `/api/<service>/openapi.json` | the document the page reads |
+| `docs/api/<service>.json` | the same document in Git, for readers without a running stack; written by `make openapi` |
+
+FastAPI writes OpenAPI 3.1. `ab_common/openapi.py` rewrites the few 3.1 forms into 3.0 (`anyOf` with `null` → `nullable: true`, `const` → `enum`, and a few more, listed in the module), and every service serves the rewritten document. The gateway serves a service under `/api/<service>/` and cuts that prefix off; uvicorn runs with `--root-path /api/<service>` (`deploy/compose.yml`) so the docs page asks for the right URL, and the document lists `/api/<service>` as its server.
+
+Checks: `tests/unit/test_openapi.py` validates the three documents with `openapi-spec-validator`, requires a tag and a text on every operation, and compares `docs/api/` with the code; CI runs `tools/export_openapi.py --check` before the unit tests, so a changed endpoint without `make openapi` fails the build. `tests/integration/test_health.py` opens `/openapi.json` and `/docs` of each service through the gateway.
+

@@ -1,6 +1,6 @@
 # Docs index
 
-Kind: index. State 2026-12-19: 8 docs.
+Kind: index. State 2026-12-19: 8 docs and the OpenAPI files.
 
 | Question | Doc |
 |---|---|
@@ -9,6 +9,7 @@ Kind: index. State 2026-12-19: 8 docs.
 | Which tables, keys, relations | [DB.md](DB.md) (logical schema; the SQL is in `db/migrations/`) |
 | How the running code works: containers, request path, events, storage, DB roles | [as-built.md](as-built.md) |
 | Which HTTP calls each screen of the web app makes, answer shapes, polling | [web-api.md](web-api.md) (beta contract, D23) |
+| Exact request and answer schemas of each service (OpenAPI 3.0, made from the code) | [api/](api/): `auth.json`, `library.json`, `pipeline.json`; open in Swagger UI at `/api/<service>/docs` on a running stack |
 | What runs today, what is next, what waits for a decision | [STATUS.md](STATUS.md) |
 | Phases and their order | [PLAN.md](PLAN.md) |
 | Which TTS models were measured | [../gpu_bench/results/REPORT.md](../gpu_bench/results/REPORT.md) |

@@ -1,0 +1,725 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "audiobookapp pipeline",
+    "description": "Job queue of the processing stages (extract → analyse → annotate → synth) and the\nprotocol the workers use to take and report jobs.\n\nA worker asks for a job (`claim`), gets a lease, extends it with `heartbeat` while it works, and ends with\n`complete` or `fail`. A lease that is not extended runs out and the job goes back to the queue; after\n3 failed attempts, or at once when the worker says a retry cannot help, the job fails. A worker that lost its\nlease gets `409` and drops its work. Called by the workers only, not by the web app.\n\nDetails and diagrams: `docs/as-built.md` §8.",
+    "version": "0.1.0-beta"
+  },
+  "servers": [
+    {
+      "url": "/api/pipeline",
+      "description": "through the gateway"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "description": "Liveness and database check; used by Docker health checks and `make health`.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the database does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/claim": {
+      "post": {
+        "tags": [
+          "worker protocol"
+        ],
+        "summary": "Claim",
+        "description": "Take the most urgent waiting job of the given kinds (lowest priority number, then oldest).",
+        "operationId": "claim_jobs_claim_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lease"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "no job of these kinds is waiting"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/heartbeat": {
+      "post": {
+        "tags": [
+          "worker protocol"
+        ],
+        "summary": "Heartbeat",
+        "description": "Extend the lease while working; the worker library sends it every third of the lease.",
+        "operationId": "heartbeat_jobs__job_id__heartbeat_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Beat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extended"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the worker does not hold the lease (expired, cancelled or given to another worker): stop and drop the work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/complete": {
+      "post": {
+        "tags": [
+          "worker protocol"
+        ],
+        "summary": "Complete",
+        "description": "Report the result. In the same transaction `pipeline` queues the next stage and writes its event.",
+        "operationId": "complete_jobs__job_id__complete_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Done"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the worker does not hold the lease (expired, cancelled or given to another worker): stop and drop the work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the result does not fit the job kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/fail": {
+      "post": {
+        "tags": [
+          "worker protocol"
+        ],
+        "summary": "Fail",
+        "description": "Report a failed attempt. The job goes back to the queue, or fails after 3 attempts or when\n`retry` is false; then `book.failed` or `chunk.failed` is published.",
+        "operationId": "fail_jobs__job_id__fail_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Failed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the worker does not hold the lease (expired, cancelled or given to another worker): stop and drop the work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "get": {
+        "tags": [
+          "debug"
+        ],
+        "summary": "List Jobs",
+        "description": "All jobs of a book. Debug view for tests, beta; closed to the outside with S5.",
+        "operationId": "list_jobs_jobs_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobRow"
+                  },
+                  "title": "Response List Jobs Jobs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Beat": {
+        "properties": {
+          "worker": {
+            "type": "string",
+            "title": "Worker",
+            "description": "name of the worker process, unique while it runs (e.g. extract-1)"
+          },
+          "lease_s": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lease S",
+            "description": "seconds the lease lasts unless extended",
+            "default": 60
+          }
+        },
+        "type": "object",
+        "required": [
+          "worker"
+        ],
+        "title": "Beat"
+      },
+      "Claim": {
+        "properties": {
+          "worker": {
+            "type": "string",
+            "title": "Worker",
+            "description": "name of the worker process, unique while it runs (e.g. extract-1)"
+          },
+          "kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "extract",
+                "analyse",
+                "annotate",
+                "synth"
+              ]
+            },
+            "type": "array",
+            "title": "Kinds",
+            "description": "job kinds this worker can do"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models",
+            "description": "synth only: TTS models this worker has loaded",
+            "default": []
+          },
+          "lease_s": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lease S",
+            "description": "seconds the lease lasts unless extended",
+            "default": 60
+          }
+        },
+        "type": "object",
+        "required": [
+          "worker",
+          "kinds"
+        ],
+        "title": "Claim"
+      },
+      "Done": {
+        "properties": {
+          "worker": {
+            "type": "string",
+            "title": "Worker",
+            "description": "name of the worker process, unique while it runs (e.g. extract-1)"
+          },
+          "result": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Result",
+            "description": "output of the job; its shape depends on the kind (as-built.md §8, §9)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "worker",
+          "result"
+        ],
+        "title": "Done"
+      },
+      "Error": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Error"
+      },
+      "Extended": {
+        "properties": {
+          "lease_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Lease Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lease_until"
+        ],
+        "title": "Extended"
+      },
+      "Failed": {
+        "properties": {
+          "worker": {
+            "type": "string",
+            "title": "Worker",
+            "description": "name of the worker process, unique while it runs (e.g. extract-1)"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "description": "what went wrong, for the log (cut to 500 characters by the worker)"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "shown to the user: no_text_layer, bad_file, type_not_supported, internal",
+            "default": "internal"
+          },
+          "retry": {
+            "type": "boolean",
+            "title": "Retry",
+            "description": "false: the same input fails the same way, fail the job at once",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "worker",
+          "error"
+        ],
+        "title": "Failed"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "ok, or degraded when the database does not answer (then 503)"
+          },
+          "db_role": {
+            "title": "Db Role",
+            "description": "database role of the service (D13: one per schema)",
+            "type": "string",
+            "nullable": true
+          },
+          "db": {
+            "title": "Db",
+            "description": "the database error, when degraded",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "status"
+        ],
+        "title": "Health"
+      },
+      "JobRow": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "extract",
+              "analyse",
+              "annotate",
+              "synth"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "leased",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "worker": {
+            "title": "Worker",
+            "type": "string",
+            "nullable": true
+          },
+          "lease_until": {
+            "title": "Lease Until",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "error": {
+            "title": "Error",
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "priority",
+          "attempts",
+          "worker",
+          "lease_until",
+          "error",
+          "error_code"
+        ],
+        "title": "JobRow"
+      },
+      "Lease": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "extract",
+              "analyse",
+              "annotate",
+              "synth"
+            ],
+            "title": "Kind"
+          },
+          "book_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Book Id"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "description": "this attempt's number, from 1"
+          },
+          "lease_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Lease Until"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload",
+            "description": "input of the job: file keys, chapter, sentences …"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "book_id",
+          "attempts",
+          "lease_until",
+          "payload"
+        ],
+        "title": "Lease",
+        "description": "A job given to a worker."
+      },
+      "Status": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "queued",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "after fail: queued = will be tried again, failed = no more attempts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Status"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "worker protocol",
+      "description": "claim, heartbeat, complete, fail"
+    },
+    {
+      "name": "debug",
+      "description": "views for tests and the developer"
+    },
+    {
+      "name": "health",
+      "description": "service check"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; S4b (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; S4b (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -16,7 +16,8 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | T1 tests + CI | 44 unit tests (59 % line coverage of the shared lib, `pipeline`, workers) and 23 integration tests against a separate compose project pass locally; `.github/workflows/tests.yml` runs both on each push (`as-built.md` §10) | `75e6e44` |
 | PDF + DOCX extraction, failure codes | the test book as EPUB, DOCX and PDF gives the same 3 chapters and 29 + 39 + 12 sentences; a scanned PDF fails with `no_text_layer`, a damaged file with `bad_file`, both after 1 attempt; `failure` on the book (`as-built.md` §9); 62 unit + 27 integration tests pass | `2cb1097` |
 | Read API for the player (D28) | `GET /books/{id}` with chapter summaries and progress, `GET /books/{id}/chapters/{n}`, `book.version` as `ETag`, `304` on no change; `/manifest` deprecated; 62 unit + 33 integration tests pass (`as-built.md` §9) | `edbdb5e` |
-| Delete a book | `DELETE /books/{id}`: rows, files and event `book.deleted` → `pipeline` cancels open jobs; 62 unit + 36 integration tests pass (`as-built.md` §4, §8) | — |
+| Delete a book | `DELETE /books/{id}`: rows, files and event `book.deleted` → `pipeline` cancels open jobs; 62 unit + 36 integration tests pass (`as-built.md` §4, §8) | `c4d0fb3` |
+| OpenAPI 3.0 (NFR-10) | the three services serve a valid OpenAPI 3.0 document and Swagger UI at `/api/<service>/docs` through the gateway; `docs/api/*.json` written by `make openapi`, checked in CI; every endpoint has a tag, text and answer model; 70 unit + 40 integration tests pass (`as-built.md` §12) | — |
 
 ## Next, in order
 
@@ -27,7 +28,7 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | S5 | `auth`: guest sign-in, token check at the gateway |
 | S6 | `web`: the Vue app, built from the canvas screens and `web-api.md` (D23) |
 | S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
-| T2 | coverage of the services measured inside the containers during `make test-int` (NFR-9: 70 %); OpenAPI export of `library` and `pipeline` checked in CI (NFR-10) |
+| T2 | coverage of the services measured inside the containers during `make test-int` (NFR-9: 70 %) |
 
 ## Waits for the owner
 

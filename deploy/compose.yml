@@ -67,14 +67,14 @@ services:
 
   auth:
     <<: *svc
-    command: uvicorn ab_auth.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    command: uvicorn ab_auth.main:app --host 0.0.0.0 --port 8000 --root-path /api/auth --no-access-log
     environment:
       DB_DSN: postgresql://auth_app:${AUTH_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
 
   library:
     <<: *svc
-    command: uvicorn ab_library.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    command: uvicorn ab_library.main:app --host 0.0.0.0 --port 8000 --root-path /api/library --no-access-log
     environment:
       DB_DSN: postgresql://library_app:${LIBRARY_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
@@ -83,7 +83,7 @@ services:
 
   pipeline:
     <<: *svc
-    command: uvicorn ab_pipeline.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    command: uvicorn ab_pipeline.main:app --host 0.0.0.0 --port 8000 --root-path /api/pipeline --no-access-log
     environment:
       DB_DSN: postgresql://pipeline_app:${PIPELINE_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
