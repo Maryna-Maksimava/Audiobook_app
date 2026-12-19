@@ -49,7 +49,7 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 | `libs/common/src/ab_common/` | code shared by services and workers: `app.py` (app factory), `config.py` (settings from environment), `log.py`, `events.py`, `storage.py`, `migrate.py`, `worker.py` (worker loop) |
 | `services/<name>/src/ab_<name>/` | one Python package per service; `main.py` creates the app, other files hold its endpoints |
 | `workers/textprep/src/ab_textprep/` | `extract.py` + `epub.py` (worker `extract`), `annotate.py` (worker `annotate`) |
-| `tools/make_test_epub.py`, `make_test_docx.py`, `make_test_pdf.py` | write the small Russian test book (3 chapters, 80 sentences, dialogue) as EPUB, DOCX or PDF; `make_test_pdf.py --scan` writes a PDF without text |
+| `tools/make_test_epub.py`, `make_test_docx.py`, `make_test_pdf.py` | write the small Russian test book (3 chapters, 80 sentences, dialogue) as EPUB, DOCX or PDF; `make_test_pdf.py --indent` uses first-line indents instead of space between paragraphs, `--scan` writes a PDF without text |
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
 | `tests/unit/`, `tests/integration/` | pytest tests (§10) |
@@ -247,7 +247,13 @@ Job kind `extract`, one per book (`ab_textprep/extract.py`).
 | PDF | `pdf.py` | top level of the outline (bookmarks): pages from one bookmark to the next; pages before the first bookmark are a chapter of their own; no bookmarks = one chapter | `pypdf` (BSD-3) |
 | DOCX | `docx.py` | paragraphs with an outline level (Word's "Heading 1" style has level 0, also through `basedOn`) or a style named "heading N"; the highest level used starts the chapters | standard library |
 
-3. A PDF stores lines, not paragraphs. `pdf.paragraphs` joins them back: a line much shorter than the longest line ends a paragraph (a last line, a heading), a line that starts with a dash starts one (Russian dialogue), a word split by a hyphen at a line end is joined, a line that is only a number (page number) is dropped. Headers, footers, columns and footnotes are not handled (BA: out of scope). A PDF with fewer than 20 letters of text is a scan: error `no_text_layer` (no OCR, BA US-02).
+3. A PDF stores lines at positions, not paragraphs. `pdf.layout_paragraphs` joins them back from the page layout (pypdf reports the position and font size of each piece of text):
+   - it first finds the left edge of the text (the leftmost position used by more than one line) and the usual distance between lines;
+   - a new paragraph starts before a line that is indented from the left edge, that has a clearly larger gap above it (1.3 × the usual distance), or whose font size differs (a heading), and after a short indented line (a one-line paragraph or a centred heading);
+   - the line length is a weak signal (a line ending a sentence much shorter than a full line); it is used only when the text marks paragraphs neither by indents nor by space, and across a page break, where there is no gap to see; there, a line that opens with a dash after a finished sentence also starts a paragraph (dialogue);
+   - a word split by a hyphen at a line end is joined, a line that is only a number (page number) is dropped. If pypdf reports no positions, `pdf.paragraphs` uses the line-length and dash rules on the plain text.
+
+   The first version used only line lengths and dashes. CI on Linux showed why that is not enough: with DejaVu Sans instead of Arial the lines wrap at other words, a nearly full last line merged two paragraphs and a wrapped `— до первого снега.` split one. The test book is now checked in both common layouts (space between paragraphs, A5 11 pt; first-line indents, A4 12 pt) and with both fonts. Headers, footers, columns and footnotes are not handled (BA: out of scope). A PDF with fewer than 20 letters of text is a scan: error `no_text_layer` (no OCR, BA US-02).
 4. Language: from the file metadata if it is `ru` or `en`, else by counting Cyrillic against Latin letters.
 5. Writes `books/<id>/raw.json` and reports title, language and the chapter titles.
 
@@ -355,7 +361,7 @@ What they check:
 | `unit/test_storage.py` | atomic write leaves no `.part` file; the 100 MB limit leaves nothing behind; keys that leave the blob directory are refused; `delete_prefix` |
 | `unit/test_epub.py` | EPUB 3 titles from the navigation document, EPUB 2 titles from the NCX file, reading order, skipped non-text spine items, title fallback (heading, then number), paragraph joining |
 | `unit/test_textprep.py` | language guess; dialogue flag (Russian dash paragraph, English quote); the three handlers `extract`, `analyse`, `annotate` on the test book as EPUB, DOCX and PDF give 29, 39, 12 sentences; damaged files → `BadFile`, scan → `NoTextLayer`, unknown type → `NotSupported` |
-| `unit/test_pdf_docx.py` | PDF lines back to paragraphs (short line, dash, hyphen, page number), chapters from bookmarks or one chapter; DOCX headings by style name, `basedOn`, direct outline level, no headings = one chapter |
+| `unit/test_pdf_docx.py` | PDF lines back to paragraphs from the layout (indents with long last lines, space between paragraphs, a wrapped dash, heading, hyphen, page break) and in the plain-text fallback; the test book in both layouts gives exactly its source paragraphs; chapters from bookmarks or one chapter; DOCX headings by style name, `basedOn`, direct outline level, no headings = one chapter |
 | `unit/test_pipeline_rules.py` | chunks of 30 cover every sentence once; job priority follows the book |
 | `unit/test_worker.py` | `ab_common.worker`: claim, complete with the result, an exception becomes `fail` with its `code` and `retry` (text cut to 500 characters), heartbeat runs during a long job and notices a lost lease |
 | `unit/test_log.py` | one JSON line with service and trace id; exception text; Cyrillic not escaped |

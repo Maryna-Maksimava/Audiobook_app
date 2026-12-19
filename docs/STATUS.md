@@ -18,6 +18,7 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | Read API for the player (D28) | `GET /books/{id}` with chapter summaries and progress, `GET /books/{id}/chapters/{n}`, `book.version` as `ETag`, `304` on no change; `/manifest` deprecated; 62 unit + 33 integration tests pass (`as-built.md` §9) | `edbdb5e` |
 | Delete a book | `DELETE /books/{id}`: rows, files and event `book.deleted` → `pipeline` cancels open jobs; 62 unit + 36 integration tests pass (`as-built.md` §4, §8) | `c4d0fb3` |
 | OpenAPI 3.0 (NFR-10) | the three services serve a valid OpenAPI 3.0 document and Swagger UI at `/api/<service>/docs` through the gateway; `docs/api/*.json` written by `make openapi`, checked in CI; every endpoint has a tag, text and answer model; 70 unit + 40 integration tests pass (`as-built.md` §12) | `d6bb552` |
+| PDF paragraphs from the page layout | CI run 50548261154 failed: on Linux (DejaVu Sans) the line-length rules gave 14 sentences instead of 12 in chapter 3; paragraphs now come from indents, gaps and font size; the test book in two layouts and two fonts gives exactly its source paragraphs; 74 unit + 40 integration tests pass, also in a Linux container (`as-built.md` §9) | — |
 
 ## Next, in order
 
@@ -40,7 +41,7 @@ Nothing. Answered 2026-12-19: D27–D29 (API proposals of the design session).
 - No TLS.
 - TTS listening ranking not done (`gpu_bench/results/ratings.csv` has the header only). Model weights were deleted after the bench; `gpu_bench/bench.py fetch <model>` downloads them again.
 - A change of `deploy/postgres/init.sh` takes effect only after `make wipe` (drops all data, also `data/blobs`).
-- PDF extraction is line-based: columns, headers and footers are read as text (BA: out of scope); a PDF without bookmarks is one chapter.
+- PDF paragraphs come from the layout: columns, headers and footers are read as text (BA: out of scope); a PDF without bookmarks is one chapter; across a page break a paragraph whose last line is nearly full and not followed by dialogue is joined with the next one.
 - Later stage, not planned in steps: LLM annotator and character voices, `ARCHITECTURE.md` §12.
 - `synth` jobs pile up as `queued` until the `tts` worker exists.
 - A worker in the middle of a job when its book is deleted may still write its one output file into `books/<id>/` after the folder was removed; nothing sweeps such orphan folders yet.

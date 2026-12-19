@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Write the test book (same text as make_test_epub.py) as a text PDF with one bookmark per chapter.
 
-usage: tools/make_test_pdf.py [out.pdf]
-Needs reportlab (dev dependency) and a TrueType font with Cyrillic letters (DejaVu Sans or Arial).
+usage: tools/make_test_pdf.py [--indent] [out.pdf]
+Paragraphs are separated by space; `--indent` marks them by a first-line indent instead (A4, 12 pt), the
+other common book layout. Needs reportlab (dev dependency) and a TrueType font with Cyrillic letters (DejaVu Sans or Arial).
 `--scan` writes a PDF without a text layer (pages with drawn shapes only), for the failure path.
 """
 import pathlib
@@ -20,7 +21,7 @@ def find_font() -> str | None:
     return next((f for f in FONTS if pathlib.Path(f).exists()), None)
 
 
-def main(out: str) -> None:
+def main(out: str, style: str = "space") -> None:
     from reportlab.lib.pagesizes import A5
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.pdfbase import pdfmetrics
@@ -31,7 +32,12 @@ def main(out: str) -> None:
     if font is None:
         raise SystemExit("no TrueType font with Cyrillic found; looked in: " + ", ".join(FONTS))
     pdfmetrics.registerFont(TTFont("Body", font))
-    body = ParagraphStyle("body", fontName="Body", fontSize=11, leading=15, spaceAfter=6)
+    if style == "indent":
+        from reportlab.lib.pagesizes import A4 as page
+        body = ParagraphStyle("body", fontName="Body", fontSize=12, leading=16, firstLineIndent=20)
+    else:
+        page = A5
+        body = ParagraphStyle("body", fontName="Body", fontSize=11, leading=15, spaceAfter=6)
     head = ParagraphStyle("head", fontName="Body", fontSize=16, leading=20, spaceAfter=12)
 
     class Heading(Paragraph):
@@ -50,7 +56,7 @@ def main(out: str) -> None:
             story.append(PageBreak())
         story.append(Heading(title, f"ch{n}"))
         story += [Paragraph(p, body) for p in paras]
-    doc = SimpleDocTemplate(out, pagesize=A5, title="До первого снега", lang="ru-RU")
+    doc = SimpleDocTemplate(out, pagesize=page, title="До первого снега", lang="ru-RU")
     doc.build(story)
     print(out)
 
@@ -68,5 +74,9 @@ def scan(out: str) -> None:
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--scan"]
-    (scan if "--scan" in sys.argv else main)(args[0] if args else "test-book.pdf")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    out = args[0] if args else "test-book.pdf"
+    if "--scan" in sys.argv:
+        scan(out)
+    else:
+        main(out, "indent" if "--indent" in sys.argv else "space")

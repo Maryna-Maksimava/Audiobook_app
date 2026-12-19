@@ -6,10 +6,55 @@ import pytest
 from ab_textprep import docx, pdf
 from ab_textprep.errors import BadFile
 
-# ---- PDF: lines back to paragraphs ----------------------------------------------------------
+# ---- PDF: lines back to paragraphs from the layout ---------------------------------------------
+
+def _lines(*rows, size=11.0, pitch=15.0, page=0):
+    """rows: (x offset from the left edge, text) or (x, text, extra gap above) -> Lines going down a page."""
+    out, y = [], 700.0
+    for row in rows:
+        x, text, *gap = row
+        y -= pitch + (gap[0] if gap else 0)
+        out.append(pdf.Line(text, 72.0 + x, y, size, page))
+    return out
 
 
-def test_short_line_ends_a_paragraph():
+def test_layout_indent_style_with_long_last_lines():
+    """Books often mark a paragraph by a first-line indent only; the last line may be nearly full."""
+    lines = _lines((18, "Снег выпал ночью, тихо, без ветра. Утром деревня"),
+                   (0, "проснулась белой и незнакомой, и даже собаки лаяли"),
+                   (0, "как-то осторожно, как будто боялись разбудить."),
+                   (18, "— Миша? — сказала она шёпотом. А потом закричала"),
+                   (0, "так, что с яблони посыпался снег:"),
+                   (0, "— Миша!"))
+    assert pdf.layout_paragraphs(lines) == [
+        "Снег выпал ночью, тихо, без ветра. Утром деревня проснулась белой и незнакомой, и даже собаки "
+        "лаяли как-то осторожно, как будто боялись разбудить.",
+        "— Миша? — сказала она шёпотом. А потом закричала так, что с яблони посыпался снег: — Миша!"]
+
+
+def test_layout_space_style_and_dash_inside_a_paragraph():
+    """Paragraphs separated by space; a dash that wrapped to the line start does not split."""
+    lines = _lines((0, "— Ну, здравствуй, сестрёнка. Я же обещал"), (0, "— до первого снега."),
+                   (0, "Он поставил чемодан.", 6), (0, "Короткая строка.", 6))
+    assert pdf.layout_paragraphs(lines) == ["— Ну, здравствуй, сестрёнка. Я же обещал — до первого снега.",
+                                            "Он поставил чемодан.", "Короткая строка."]
+
+
+def test_layout_heading_hyphen_and_page_break():
+    head = [pdf.Line("Глава первая", 140.0, 720.0, 16.0, 0)]
+    body = _lines((0, "Она долго смотрела на дорогу и думала о том, что ска-"),
+                  (0, "жет брату, когда он наконец вернётся домой из"))
+    nxt = _lines((0, "города, и ещё долго стояла у окна, глядя на снег."), page=1)
+    assert pdf.layout_paragraphs(head + body + nxt) == [
+        "Глава первая",
+        "Она долго смотрела на дорогу и думала о том, что скажет брату, когда он наконец вернётся домой из "
+        "города, и ещё долго стояла у окна, глядя на снег."]
+
+
+# ---- PDF: plain-text fallback -------------------------------------------------------------------
+
+
+def test_text_short_line_ends_a_paragraph():
     text = ("Это длинная строка, которая занимает почти всю ширину страницы,\n"
             "и это её продолжение, тоже длинное, до самого края.\n"
             "Короткий конец.\n"
@@ -20,7 +65,7 @@ def test_short_line_ends_a_paragraph():
         "Новый абзац начинается здесь и снова идёт до края страницы."]
 
 
-def test_dash_starts_a_paragraph_and_hyphen_is_joined():
+def test_text_dash_starts_a_paragraph_and_hyphen_is_joined():
     text = ("Она долго смотрела на дорогу и думала о том, что ска-\n"
             "жет брату, когда он наконец вернётся домой из города.\n"
             "— Ты где был? — спросила она его прямо с порога дома.")
@@ -29,15 +74,24 @@ def test_dash_starts_a_paragraph_and_hyphen_is_joined():
     assert out[1].startswith("— Ты где был?")
 
 
-def test_page_numbers_and_blank_lines():
+def test_text_page_numbers_and_blank_lines():
     assert pdf.paragraphs("Первый абзац.\n\n12\nВторой абзац.") == ["Первый абзац.", "Второй абзац."]
 
 
-def test_pdf_bookmarks_give_chapters(test_pdf):
-    doc = pdf.extract(str(test_pdf))
+@pytest.mark.parametrize("style", ["space", "indent"])
+def test_pdf_bookmarks_give_chapters(test_pdf, style, tmp_path):
+    """Both common layouts: space between paragraphs (A5, 11 pt) and first-line indents (A4, 12 pt)."""
+    from tests.conftest import make_test_pdf
+    from make_test_epub import CHAPTERS
+    path = test_pdf if style == "space" else tmp_path / "indent.pdf"
+    if style == "indent":
+        make_test_pdf.main(str(path), "indent")
+    doc = pdf.extract(str(path))
     assert doc["title"] == "До первого снега" and doc["language"] == "ru"
     assert [c["title"] for c in doc["chapters"]] == ["Деревня у реки", "Письмо", "Первый снег"]
-    assert doc["chapters"][0]["paragraphs"][0] == "Деревня у реки"
+    # the paragraphs are exactly those of the source text, whatever font wrapped the lines
+    for ch, (title, paras) in zip(doc["chapters"], CHAPTERS):
+        assert ch["paragraphs"] == [title] + paras
 
 
 def test_pdf_without_bookmarks_is_one_chapter(tmp_path):
