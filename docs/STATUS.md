@@ -18,7 +18,7 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 
 | Step | Content |
 |---|---|
-| S4b | `workers/tts`: host process, Qwen3-TTS 1.7B (D20, D22), audio per sentence in AAC; `library` consumes `chunk.ready`; render profile table (D15) |
+| S4b | `workers/tts`: host process, Qwen3-TTS 1.7B (D20, D22), audio per sentence in AAC; `library` consumes `chunk.ready`; render profile table (D15); synth jobs wait for `book.voices_set` (D27) |
 | C1 | rest: a seed book with audio, for the web app to play without the GPU |
 | S5 | `auth`: guest sign-in, token check at the gateway |
 | S6 | `web`: the Vue app, built from the canvas screens and `web-api.md` (D23) |
@@ -26,7 +26,7 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 
 ## Waits for the owner
 
-Three API proposals from the design session, `web-api.md` §8 (also `ARCHITECTURE.md` §10 points 6–8): synthesis waits for the voices; manifest split + `ETag`; guest button on the sign-in screen. Answered earlier: D21–D24 (2026-12-05).
+Nothing. Answered 2026-12-19: D27–D29 (API proposals of the design session).
 
 ## Hazards
 

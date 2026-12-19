@@ -1,6 +1,6 @@
 # Web API: screens → endpoints
 
-Kind: contract (beta, D23). State 2026-12-19: screens drawn in the design session; 4 of the endpoints below exist, the rest are the proposal for S5 (auth) and the backend part of S6 (web). Three points wait for the owner (§8).
+Kind: contract (beta, D23). State 2026-12-19: screens drawn in the design session; 4 of the endpoints below exist, the rest are to be written in S5 (auth) and the backend part of S6 (web). Decisions taken here: D27–D29.
 
 This doc says which HTTP calls the web app (`web/`, Vue) makes on each screen and what the answers look like. How the existing endpoints work inside: `as-built.md` §4, §9. Tables behind them: `DB.md` §2, §3.
 
@@ -82,7 +82,7 @@ flowchart LR
 | `POST /logout` | refresh cookie | `204`; session revoked, cookie cleared | new |
 | `GET /me` | — | `{id, display_name, email, provider}`; `email` and `provider` are `null` for a guest | new |
 
-`user` = the `GET /me` shape. Guest → Google upgrade keeps the user id (`ARCHITECTURE.md` §10 point 5). The sign-in screen on the canvas shows only the Google button; a guest button ("Попробовать без входа") is still to be drawn.
+`user` = the `GET /me` shape. Guest → Google upgrade keeps the user id (`ARCHITECTURE.md` §10 point 5). The sign-in screen has both buttons, Google and "Попробовать без входа" (D29).
 
 ## 4. `library`
 
@@ -160,7 +160,7 @@ Chapter in `GET /books/{id}/chapters/{n}`:
 
 A voice that does not speak the book's language is still listed, with its `languages`; the voice-switch sheet disables it and shows the warning. `PUT /books/{id}/voices` refuses it with `422`.
 
-## 5. Voices start synthesis (proposal)
+## 5. Voices start synthesis (D27)
 
 Today the render profile travels in `book.uploaded`, so synthesis would start before the user picked a voice. The new-book screen asks for the voice after the file: the file is uploaded as soon as it is chosen (extraction and the chapter preview start at once), and "Начать озвучивание" sends the voices.
 
@@ -176,7 +176,7 @@ Today the render profile travels in `book.uploaded`, so synthesis would start be
 
 The same event serves the first choice and the switch, so `pipeline` has one code path.
 
-## 6. Polling
+## 6. Polling (D28)
 
 No push channel (BA: the client polls). Timers:
 
@@ -221,7 +221,7 @@ sequenceDiagram
 |---|---|---|
 | all | sign-in, token check at the gateway | `auth`, nginx; S5 |
 | Player, Preparation | audio per sentence, `chunk.ready` consumed by `library` | `tts` worker, `library`; S4b |
-| New book, Voice switch | voice catalogue with samples; `book.voices_set`; synth jobs wait for a profile; cancel and requeue on switch | `library`, `pipeline`; §5 |
+| New book, Voice switch | voice catalogue with samples; `book.voices_set`; synth jobs wait for a profile; cancel and requeue on switch | `library`, `pipeline`; D27 |
 | Library, Preparation, Chapter list | progress counts per book and chapter; `book.version` + ETag | `library` |
 | Player | `GET /books/{id}/chapters/{n}`; `GET /audio/{id}` with `X-Accel-Redirect` | `library`, nginx |
 | Player, Chapter list | `segment.wanted` → priority change | `library`, `pipeline` |
@@ -232,12 +232,10 @@ sequenceDiagram
 | About | `GET /credits` from `TTS_MODEL` | `library` |
 | New book | PDF and DOCX extraction | `extract` worker |
 
-## 8. Waits for the owner
+## 8. Decided in the design session
 
-| Question | Proposal |
+| Decision | Where |
 |---|---|
-| Synthesis starts only after `PUT /books/{id}/voices` (§5) | yes; one event for first choice and switch |
-| Split the manifest into `GET /books/{id}` + `GET …/chapters/{n}`, with `ETag` (§6) | yes; remove `/manifest` when the web app uses them |
-| Guest button on the sign-in screen (D6) | add "Попробовать без входа" under the Google button |
-
-When answered, each becomes a decision in `ARCHITECTURE.md` §9 and this doc loses its "proposal" marks.
+| D27: synthesis starts only after `PUT /books/{id}/voices`; the same event is the voice switch | §5 |
+| D28: manifest split into `GET /books/{id}` + `GET …/chapters/{n}`, polled with `ETag`; `/manifest` removed later | §4, §6 |
+| D29: guest button on the sign-in screen (drawn on the canvas) | §3 |

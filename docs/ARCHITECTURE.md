@@ -1,6 +1,6 @@
 # Architecture (draft v0)
 
-Kind: area doc (design). State 2026-12-05: design agreed up to D20; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
+Kind: area doc (design). State 2026-12-19: design agreed up to D29; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
 Related: `DB.md` (logical schema), `PLAN.md` (phases).
 
 ## 1. Honest framing
@@ -269,15 +269,16 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D24 | Large results travel as files: a worker writes the file (`books/<id>/text.json`), the event carries the key, the consumer reads the file. `pipeline` cuts chunks (30 sentences, never across a chapter) from the sentence counts in the `extract` result |
 | D25 | Three worker types, one per stage: `extract` (file → raw text), `annotate` (raw text → sentences + labels), `tts` (annotated text → audio). `annotate` is a rules script now; its job contract is made for an LLM annotator later (§12). Replaces the single `textprep` worker and the per-chunk `analyse` job |
 | D26 | Annotation has two job kinds, both done by the `annotate` worker (owner, 2026-12-05). `analyse`, once per book: produces the book context (characters and their traits = the shared part of the prompt). `annotate`, once per chapter, all chapters queued together and independent of each other: uses the context, may report additions to it (`context_delta`, e.g. a new character). Replaces the chained per-chapter jobs with a state file of the first D25 version |
+| D27 | Synthesis starts only after the user sets the voices: `PUT /books/{id}/voices` → event `book.voices_set` (`book_id`, `profile`, `from_segment`); `pipeline` creates `synth` jobs when it has both the chunks and a profile. The same event is the voice switch (US-11): queued jobs of the old profile from `from_segment` on are cancelled, the rest requeued. Render profile leaves `book.uploaded` (owner, 2026-12-19; `web-api.md` §5) |
+| D28 | The player reads the book in two calls, `GET /books/{id}` (book + chapter summaries) and `GET /books/{id}/chapters/{n}` (one chapter with audio), polled with `ETag` from a counter `book.version`. `/manifest` is removed when the web app uses them (owner, 2026-12-19; `web-api.md` §6) |
+| D29 | The sign-in screen offers a guest button next to Google sign-in (D6) (owner, 2026-12-19) |
 
 ## 10. Open (not blocking the diagrams)
 
 1. Closed 2026-12-05: D19.
 4. Voice catalogue in `library` (current draft); `pipeline` gets model + voice in the event.
 5. Guest → Google upgrade: keep the same user id and attach the identity.
-6. Synthesis starts only after the user sets the voices (`PUT /books/{id}/voices`, event `book.voices_set`); the same event serves the voice switch. Proposal: `web-api.md` §5.
-7. Manifest split into book summary + one chapter per request, polled with `ETag`. Proposal: `web-api.md` §6.
-8. Guest button on the sign-in screen (D6). Proposal: `web-api.md` §8.
+6–8. Closed 2026-12-19: D27, D28, D29.
 
 ## 11. Differences from the BA document
 

@@ -304,3 +304,5 @@ Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 
 | chapter heading | also stored as the first sentence of the chapter (it will be read aloud) | decide with the player |
 | emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |
+| `synth` jobs are created when the user sets the voices, event `book.voices_set` (D27) | created right after `annotate`, with the profile of `book.uploaded` | S4b |
+| player reads `GET /books/{id}` + `GET /books/{id}/chapters/{n}` with `ETag` (D28) | one `GET /books/{id}/manifest` with the whole book | S6 |
