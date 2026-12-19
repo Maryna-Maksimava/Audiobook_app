@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); S4b (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; S4b (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -15,7 +15,8 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | Design session (D23), C1 first part | 13 screens on the design canvas (10 phone, 3 desktop, Russian); `docs/web-api.md`: screen → endpoint table, answer shapes, polling with `ETag`, list of missing backend pieces | `2463840` |
 | T1 tests + CI | 44 unit tests (59 % line coverage of the shared lib, `pipeline`, workers) and 23 integration tests against a separate compose project pass locally; `.github/workflows/tests.yml` runs both on each push (`as-built.md` §10) | `75e6e44` |
 | PDF + DOCX extraction, failure codes | the test book as EPUB, DOCX and PDF gives the same 3 chapters and 29 + 39 + 12 sentences; a scanned PDF fails with `no_text_layer`, a damaged file with `bad_file`, both after 1 attempt; `failure` on the book (`as-built.md` §9); 62 unit + 27 integration tests pass | `2cb1097` |
-| Read API for the player (D28) | `GET /books/{id}` with chapter summaries and progress, `GET /books/{id}/chapters/{n}`, `book.version` as `ETag`, `304` on no change; `/manifest` deprecated; 62 unit + 33 integration tests pass (`as-built.md` §9) | — |
+| Read API for the player (D28) | `GET /books/{id}` with chapter summaries and progress, `GET /books/{id}/chapters/{n}`, `book.version` as `ETag`, `304` on no change; `/manifest` deprecated; 62 unit + 33 integration tests pass (`as-built.md` §9) | `edbdb5e` |
+| Delete a book | `DELETE /books/{id}`: rows, files and event `book.deleted` → `pipeline` cancels open jobs; 62 unit + 36 integration tests pass (`as-built.md` §4, §8) | — |
 
 ## Next, in order
 
@@ -41,3 +42,4 @@ Nothing. Answered 2026-12-19: D27–D29 (API proposals of the design session).
 - PDF extraction is line-based: columns, headers and footers are read as text (BA: out of scope); a PDF without bookmarks is one chapter.
 - Later stage, not planned in steps: LLM annotator and character voices, `ARCHITECTURE.md` §12.
 - `synth` jobs pile up as `queued` until the `tts` worker exists.
+- A worker in the middle of a job when its book is deleted may still write its one output file into `books/<id>/` after the folder was removed; nothing sweeps such orphan folders yet.

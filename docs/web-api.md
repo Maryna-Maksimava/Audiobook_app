@@ -98,7 +98,7 @@ flowchart LR
 | `PUT /books/{id}/voices` | sets the voices; starts or restarts synthesis (§5) | new |
 | `POST /books/{id}/priority` | `{segment_id}`: synthesise from this sentence first | new |
 | `PUT /books/{id}/position` | `{segment_id, offset_ms}`: where the user stopped | new |
-| `DELETE /books/{id}` | deletes the file, text, audio and rows; `204` | new |
+| `DELETE /books/{id}` | deletes the file, text, audio and rows; `204` | exists |
 
 Book in `GET /books` and `GET /books/{id}`:
 
@@ -226,7 +226,6 @@ sequenceDiagram
 | Player | `GET /audio/{id}` with `X-Accel-Redirect` | `library`, nginx |
 | Player, Chapter list | `segment.wanted` → priority change | `library`, `pipeline` |
 | Player | playback position | `library` (`PLAYBACK_POSITION`) |
-| Failed book | `DELETE /books/{id}`, event `book.deleted` → `pipeline` cancels jobs, files removed | `library`, `pipeline` |
 | Player | `emotion` filled | emotion classifier (US-07) |
 | About | `GET /credits` from `TTS_MODEL` | `library` |
 

@@ -28,6 +28,19 @@ async def on_book_uploaded(c, p: dict) -> None:
          log.trace_id.get()))
 
 
+async def on_book_deleted(c, p: dict) -> None:
+    """The user deleted the book: its unfinished jobs stop. A worker that holds one gets 409 on its next
+    heartbeat or on complete and drops the result. Finished jobs stay as history."""
+    await c.execute(
+        "update job_attempt a set finished_at = now(), outcome = 'cancelled' from job j "
+        "where a.job_id = j.id and j.book_id = %s and j.status = 'leased' and a.finished_at is null",
+        (p["book_id"],))
+    cur = await c.execute(
+        "update job set status = 'cancelled', worker = null, lease_until = null, updated_at = now() "
+        "where book_id = %s and status in ('queued', 'leased')", (p["book_id"],))
+    lg.info("book %s deleted: %d jobs cancelled", p["book_id"], cur.rowcount)
+
+
 # ---- what follows a finished job ------------------------------------------------------------
 # Stages: extract (file -> raw text, per book)
 #         -> analyse (raw text -> book context: what holds for the whole book, per book)

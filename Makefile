@@ -27,7 +27,7 @@ test:
 test-int: deploy/.env
 	@mkdir -p data/test-blobs
 	$(DCT) up --build -d --wait
-	AB_GATEWAY=http://localhost:$(TEST_PORT) uv run pytest tests/integration; s=$$?; \
+	AB_GATEWAY=http://localhost:$(TEST_PORT) AB_BLOBS=data/test-blobs uv run pytest tests/integration; s=$$?; \
 	if [ $$s -ne 0 ]; then $(DCT) logs --tail=80 library pipeline extract annotate; fi; \
 	if [ -z "$(KEEP)" ]; then $(DCT) down -v; rm -rf data/test-blobs; fi; exit $$s
 test-all: test test-int

@@ -1,4 +1,4 @@
-"""Books: upload, list, one book with its chapter summaries. BA US-02, US-03; web-api.md §4, D28."""
+"""Books: upload, list, one book with its chapter summaries, delete. BA US-02, US-03; web-api.md §4, D28."""
 import asyncio
 import hashlib
 import logging
@@ -139,3 +139,20 @@ async def get_book(request: Request, response: Response, book_id: uuid.UUID, use
     book = view(row)
     book["chapters"] = [{**ch, "segments_ready": 0, "segments_failed": 0, "duration_ms": None} for ch in chapters]
     return book
+
+
+@router.delete("/books/{book_id}", status_code=204, responses=NOT_FOUND)
+async def delete_book(request: Request, book_id: uuid.UUID, user: UserId):
+    """Delete the book with its text and files; `pipeline` cancels its unfinished jobs (event `book.deleted`).
+    Cannot be undone."""
+    async with request.app.state.db.connection() as c:  # one transaction: rows + event
+        row = await (await c.execute(
+            "delete from book where id = %s and owner_id = %s returning id", (book_id, user))).fetchone()
+        if not row:
+            raise HTTPException(404, "no such book")
+        await events.emit(c, "book.deleted", {"book_id": str(book_id), "owner_id": str(user)})
+    # files after the commit: if this fails the rows are gone anyway and the files are orphans, not the reverse
+    store: Storage = request.app.state.storage
+    await asyncio.to_thread(store.delete_prefix, f"books/{book_id}")
+    lg.info("book %s deleted", book_id)
+    return Response(status_code=204)

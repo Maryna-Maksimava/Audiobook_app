@@ -77,6 +77,7 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 | `GET /books/{id}` | one book with chapter summaries (D28); 404 also when it belongs to another user |
 | `GET /books/{id}/chapters/{n}` | the sentences of one chapter (D28) |
 | `GET /books/{id}/manifest` | the whole book in one answer; deprecated, kept until the web app uses the two calls above (§9) |
+| `DELETE /books/{id}` | deletes the book: rows (chapters and sentences go with it by `on delete cascade`), the event `book.deleted` in the same transaction, then the folder `books/<id>/` with all its files; `204`, or 404 also for another user's book |
 
 The answer shapes are Pydantic models in `ab_library/schemas.py`, the same as `web-api.md` §4. Fields that need parts not written yet are there with an empty value: `voices` and `position` are `null`, the audio counts are 0, `audio` is `null`.
 
@@ -127,6 +128,7 @@ Event catalogue (grows per step):
 | `chapter.annotated` | `pipeline` | `book_id`, `chapter`, `text_key`, `chunks[]` = `chapter`, `idx`, `first_sentence`, `sentence_count` |
 | `chunk.ready` | `pipeline` | `book_id`, `chapter`, `idx`, `profile`, `segments[]` as reported by the worker |
 | `chunk.failed` | `pipeline` | `book_id`, `chapter`, `idx`, `first_sentence`, `sentence_count`, `profile`, `error`, `code` |
+| `book.deleted` | `library` | `book_id`, `owner_id`; `pipeline` cancels the book's `queued` and `leased` jobs |
 | `book.failed` | `pipeline` | `book_id`, `stage` (`extract`, `analyse` or `annotate`), `chapter`, `error`, `code` (§9 errors; `lease_expired` when the worker stopped answering), `attempts` |
 
 Consumer (`events.consume`): each service has one durable queue `<service>.events`, bound to the event names it handles. Per message, in one transaction: insert the message id into `inbox`; if the id was new, run the handler. The ack goes to the broker after the commit. A second delivery of the same message finds the id and is skipped. A handler that raises puts the message back after 1 s; there is no dead-letter queue yet, so a message that always fails loops.
@@ -173,7 +175,7 @@ A job is one row in `pipeline.job`. Workers are clients: they ask for work over 
 | `POST /jobs/{id}/fail` | `worker`, `error`, `code` (default `internal`), `retry` (default true) | 200 + new status (`queued` or `failed`) |
 | `GET /jobs?book_id=` | | debug list |
 
-Life of a job: `queued → leased → done`. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` (at once when the worker sent `retry: false`: the same input would fail the same way; the code is kept in `job.error_code`) and `pipeline` publishes `chunk.failed` (for `synth`) or `book.failed` (for `extract`, `analyse`, `annotate`; one failed chapter fails the book in this version).
+Life of a job: `queued → leased → done`. When the user deletes the book, `book.deleted` turns its `queued` and `leased` jobs into `cancelled` (an open attempt is closed with outcome `cancelled`, migration `pipeline/0006`); a worker that holds one gets `409` on its next heartbeat or on `complete` and drops the result. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` (at once when the worker sent `retry: false`: the same input would fail the same way; the code is kept in `job.error_code`) and `pipeline` publishes `chunk.failed` (for `synth`) or `book.failed` (for `extract`, `analyse`, `annotate`; one failed chapter fails the book in this version).
 
 - Claim = SQL function `claim_job`: picks the first queued row by `priority, created_at` with `FOR UPDATE SKIP LOCKED`, so two workers asking at the same moment get different jobs. It sets the lease and writes a `job_attempt` row.
 - Lease expiry = SQL function `requeue_expired`, called by the sweeper loop in `pipeline` every 2 s. A killed worker loses nothing: its job returns to the queue when the lease runs out (NFR-6).
@@ -359,6 +361,7 @@ What they check:
 | `unit/test_log.py` | one JSON line with service and trace id; exception text; Cyrillic not escaped |
 | `integration/test_health.py` | the three routes of the gateway, `/health` with the DB role of each service, request id replaced by the gateway |
 | `integration/test_upload.py` | 415 for a wrong extension or wrong first bytes, 413 above 100 MB, nothing stored after a refusal; another user sees no book and gets 404 (NFR-4, NFR-5) |
+| `integration/test_delete.py` | delete of a prepared book: `204`, then 404 on the book and its chapters, the files folder is gone, `synth` jobs `cancelled`; delete right after upload leaves no open job; another user gets 404 |
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
