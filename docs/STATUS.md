@@ -18,7 +18,7 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | Read API for the player (D28) | `GET /books/{id}` with chapter summaries and progress, `GET /books/{id}/chapters/{n}`, `book.version` as `ETag`, `304` on no change; `/manifest` deprecated; 62 unit + 33 integration tests pass (`as-built.md` §9) | `edbdb5e` |
 | Delete a book | `DELETE /books/{id}`: rows, files and event `book.deleted` → `pipeline` cancels open jobs; 62 unit + 36 integration tests pass (`as-built.md` §4, §8) | `c4d0fb3` |
 | OpenAPI 3.0 (NFR-10) | the three services serve a valid OpenAPI 3.0 document and Swagger UI at `/api/<service>/docs` through the gateway; `docs/api/*.json` written by `make openapi`, checked in CI; every endpoint has a tag, text and answer model; 70 unit + 40 integration tests pass (`as-built.md` §12) | `d6bb552` |
-| PDF paragraphs from the page layout | CI run 50548261154 failed: on Linux (DejaVu Sans) the line-length rules gave 14 sentences instead of 12 in chapter 3; paragraphs now come from indents, gaps and font size; the test book in two layouts and two fonts gives exactly its source paragraphs; 74 unit + 40 integration tests pass, also in a Linux container (`as-built.md` §9) | — |
+| PDF paragraphs from the page layout | CI run 50548261154 failed: on Linux (DejaVu Sans) the line-length rules gave 14 sentences instead of 12 in chapter 3; paragraphs now come from indents, gaps and font size; the test book in two layouts and two fonts gives exactly its source paragraphs; 74 unit + 40 integration tests pass, also in a Linux container (`as-built.md` §9) | `4256f99` |
 
 ## Next, in order
 
