@@ -1,0 +1,40 @@
+# Tests on every push and pull request (thesis item 9, NFR-10). Two jobs:
+#   unit         no services; pytest tests/unit with line coverage
+#   integration  builds the images and starts the whole stack as compose project `abtest`
+#                (make test-int), then pytest tests/integration through the gateway
+# The GPU worker (`tts`) is not part of CI: runners have no GPU.
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make cov
+
+  integration:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make test-int

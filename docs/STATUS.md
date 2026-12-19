@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); S4b (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); S4b (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -13,6 +13,7 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | Split into `extract` + `annotate` workers (D25) | same test book: annotate jobs run chapter by chapter, chunks 29, 30, 9, 12; broken EPUB → `book.failed` | `68d3c02` |
 | Book-level `analyse` + parallel `annotate` (D26) | same test book: `analyse` once, 3 `annotate` jobs queued together, chunk numbering per chapter | `3dc44b7` |
 | Design session (D23), C1 first part | 13 screens on the design canvas (10 phone, 3 desktop, Russian); `docs/web-api.md`: screen → endpoint table, answer shapes, polling with `ETag`, list of missing backend pieces | `2463840` |
+| T1 tests + CI | 44 unit tests (59 % line coverage of the shared lib, `pipeline`, workers) and 23 integration tests against a separate compose project pass locally; `.github/workflows/tests.yml` runs both on each push (`as-built.md` §10) | — |
 
 ## Next, in order
 
@@ -22,7 +23,8 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | C1 | rest: a seed book with audio, for the web app to play without the GPU |
 | S5 | `auth`: guest sign-in, token check at the gateway |
 | S6 | `web`: the Vue app, built from the canvas screens and `web-api.md` (D23) |
-| S7 | end-to-end script, worker-kill test |
+| S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
+| T2 | coverage of the services measured inside the containers during `make test-int` (NFR-9: 70 %); OpenAPI export of `library` and `pipeline` checked in CI (NFR-10) |
 
 ## Waits for the owner
 

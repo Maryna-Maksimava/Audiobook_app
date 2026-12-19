@@ -79,7 +79,7 @@ services:
       DB_DSN: postgresql://library_app:${LIBRARY_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
       BLOB_DIR: /data/blobs
-    volumes: ["../data/blobs:/data/blobs"]
+    volumes: ["${BLOB_HOST_DIR:-../data/blobs}:/data/blobs"]
 
   pipeline:
     <<: *svc
@@ -95,7 +95,7 @@ services:
     environment:
       PIPELINE_URL: http://pipeline:8000
       BLOB_DIR: /data/blobs
-    volumes: ["../data/blobs:/data/blobs"]
+    volumes: ["${BLOB_HOST_DIR:-../data/blobs}:/data/blobs"]
 
   annotate:
     <<: *svc
@@ -104,7 +104,7 @@ services:
     environment:
       PIPELINE_URL: http://pipeline:8000
       BLOB_DIR: /data/blobs
-    volumes: ["../data/blobs:/data/blobs"]
+    volumes: ["${BLOB_HOST_DIR:-../data/blobs}:/data/blobs"]
 
 networks:
   edge: {}

@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-05: skeleton steps S1–S4a run: upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves chapters and sentences in the manifest; `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
+Kind: area doc. State 2026-12-19: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves chapters and sentences in the manifest; `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -52,6 +52,8 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 | `tools/make_test_epub.py` | writes a small Russian EPUB (3 chapters, 80 sentences, dialogue) for tests |
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
+| `tests/unit/`, `tests/integration/` | pytest tests (§10) |
+| `.github/workflows/tests.yml` | CI: unit and integration tests on each push (§10) |
 
 A service is created by `create_app("<name>", routers=[...], outbox=True|False)`. The factory gives every service a DB connection pool, the trace id middleware and `/health`. Options: `outbox=True` starts the event relay loop, `consume={topic: handler}` starts the event consumer, `tasks=[...]` starts background loops (the lease sweeper in `pipeline`).
 
@@ -292,7 +294,47 @@ A chapter with `text_ready: false` has no segments yet. `audio` is `null` until 
 
 Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → 3 attempts, book `failed`; another user gets 404 on the manifest.
 
-## 10. Differences from the design
+## 10. Tests and CI
+
+Two kinds of tests, both with pytest (`tests/`, settings in the root `pyproject.toml`, dev dependency group).
+
+| Kind | Folder | Needs | Command |
+|---|---|---|---|
+| Unit | `tests/unit/` | nothing running; temporary directories and a fake HTTP transport | `make test` (`make cov` adds line coverage) |
+| Integration | `tests/integration/` | the whole stack, called over HTTP through the gateway | `make test-int` |
+
+What they check:
+
+| File | Checks |
+|---|---|
+| `unit/test_storage.py` | atomic write leaves no `.part` file; the 100 MB limit leaves nothing behind; keys that leave the blob directory are refused; `delete_prefix` |
+| `unit/test_epub.py` | EPUB 3 titles from the navigation document, EPUB 2 titles from the NCX file, reading order, skipped non-text spine items, title fallback (heading, then number), paragraph joining |
+| `unit/test_textprep.py` | language guess; dialogue flag (Russian dash paragraph, English quote); the three handlers `extract`, `analyse`, `annotate` on the test book give 29, 39, 12 sentences; PDF/DOCX and broken EPUB raise |
+| `unit/test_pipeline_rules.py` | chunks of 30 cover every sentence once; job priority follows the book |
+| `unit/test_worker.py` | `ab_common.worker`: claim, complete with the result, an exception becomes `fail` (text cut to 500 characters), heartbeat runs during a long job and notices a lost lease |
+| `unit/test_log.py` | one JSON line with service and trace id; exception text; Cyrillic not escaped |
+| `integration/test_health.py` | the three routes of the gateway, `/health` with the DB role of each service, request id replaced by the gateway |
+| `integration/test_upload.py` | 415 for a wrong extension or wrong first bytes, 413 above 100 MB, nothing stored after a refusal; another user sees no book and gets 404 (NFR-4, NFR-5) |
+| `integration/test_flow.py` | the test book goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a PDF and a DOCX end as `failed` after 3 attempts |
+| `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, expired lease → back in the queue with one more attempt, two claims never return the same job |
+
+`make test-int` does not touch the dev stack. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
+
+```mermaid
+flowchart LR
+    push["git push / pull request"] --> unit["job unit<br/>uv sync, make cov"]
+    unit --> int["job integration<br/>make test-int"]
+    int --> build["docker compose build<br/>project abtest"]
+    build --> run["stack up, healthy"]
+    run --> tests["pytest tests/integration<br/>through the gateway :8091"]
+    tests --> down["compose down -v"]
+```
+
+CI: `.github/workflows/tests.yml` runs on every push to `master`, on pull requests and by hand. Job `unit`, then job `integration`, both on `ubuntu-latest` with `uv`. The `tts` worker is not tested in CI: the runners have no GPU. Nothing is deployed by CI: the system is installed by its owner with `make up` (`ARCHITECTURE.md` §7).
+
+Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, `ab_library`, `ab_textprep` (2026-12-19). The endpoints and event handlers that need the database are run by the integration tests inside the containers, where coverage is not measured yet (NFR-9 asks for 70 % on pipeline and API).
+
+## 11. Differences from the design
 
 | `ARCHITECTURE.md` | Now | Until |
 |---|---|---|

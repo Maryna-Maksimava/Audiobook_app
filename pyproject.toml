@@ -4,6 +4,15 @@ version = "0.0.0"
 requires-python = ">=3.12"
 dependencies = ["ab-common", "ab-auth", "ab-library", "ab-pipeline", "ab-textprep"]
 
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-cov>=6.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: needs the running stack (make test-int)"]
+addopts = "-ra"
+
 [tool.uv]
 package = false
 
