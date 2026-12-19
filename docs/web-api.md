@@ -91,9 +91,9 @@ flowchart LR
 | Endpoint | Does | State |
 |---|---|---|
 | `POST /books` (multipart `file`) | stores the file, starts text extraction; `201` + book | exists |
-| `GET /books` | the caller's books, newest first, with progress (below) | change |
-| `GET /books/{id}` | one book with chapter summaries, voices, position, failure | change |
-| `GET /books/{id}/chapters/{n}` | the sentences of chapter `n` with audio | new |
+| `GET /books` | the caller's books, newest first, with progress (below) | exists (progress without audio counts) |
+| `GET /books/{id}` | one book with chapter summaries, voices, position, failure | exists (`voices`, `position` always `null` yet) |
+| `GET /books/{id}/chapters/{n}` | the sentences of chapter `n` with audio | exists (`audio` always `null` yet) |
 | `GET /books/{id}/manifest` | the whole book in one answer (`as-built.md` §9) | exists; removed when the web app uses the two calls above |
 | `PUT /books/{id}/voices` | sets the voices; starts or restarts synthesis (§5) | new |
 | `POST /books/{id}/priority` | `{segment_id}`: synthesise from this sentence first | new |
@@ -222,8 +222,8 @@ sequenceDiagram
 | all | sign-in, token check at the gateway | `auth`, nginx; S5 |
 | Player, Preparation | audio per sentence, `chunk.ready` consumed by `library` | `tts` worker, `library`; S4b |
 | New book, Voice switch | voice catalogue with samples; `book.voices_set`; synth jobs wait for a profile; cancel and requeue on switch | `library`, `pipeline`; D27 |
-| Library, Preparation, Chapter list | progress counts per book and chapter; `book.version` + ETag | `library` |
-| Player | `GET /books/{id}/chapters/{n}`; `GET /audio/{id}` with `X-Accel-Redirect` | `library`, nginx |
+| Library, Preparation, Chapter list | audio counts in `progress` (`segments_ready`, `segments_failed`, `duration_ms`) | `library`; S4b |
+| Player | `GET /audio/{id}` with `X-Accel-Redirect` | `library`, nginx |
 | Player, Chapter list | `segment.wanted` → priority change | `library`, `pipeline` |
 | Player | playback position | `library` (`PLAYBACK_POSITION`) |
 | Failed book | `DELETE /books/{id}`, event `book.deleted` → `pipeline` cancels jobs, files removed | `library`, `pipeline` |

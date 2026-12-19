@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; S4b (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); S4b (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -14,7 +14,8 @@ Kind: handoff / status. State 2026-12-19: skeleton S1–S4a run (upload → `ext
 | Book-level `analyse` + parallel `annotate` (D26) | same test book: `analyse` once, 3 `annotate` jobs queued together, chunk numbering per chapter | `3dc44b7` |
 | Design session (D23), C1 first part | 13 screens on the design canvas (10 phone, 3 desktop, Russian); `docs/web-api.md`: screen → endpoint table, answer shapes, polling with `ETag`, list of missing backend pieces | `2463840` |
 | T1 tests + CI | 44 unit tests (59 % line coverage of the shared lib, `pipeline`, workers) and 23 integration tests against a separate compose project pass locally; `.github/workflows/tests.yml` runs both on each push (`as-built.md` §10) | `75e6e44` |
-| PDF + DOCX extraction, failure codes | the test book as EPUB, DOCX and PDF gives the same 3 chapters and 29 + 39 + 12 sentences; a scanned PDF fails with `no_text_layer`, a damaged file with `bad_file`, both after 1 attempt; `failure` on the book (`as-built.md` §9); 62 unit + 27 integration tests pass | — |
+| PDF + DOCX extraction, failure codes | the test book as EPUB, DOCX and PDF gives the same 3 chapters and 29 + 39 + 12 sentences; a scanned PDF fails with `no_text_layer`, a damaged file with `bad_file`, both after 1 attempt; `failure` on the book (`as-built.md` §9); 62 unit + 27 integration tests pass | `2cb1097` |
+| Read API for the player (D28) | `GET /books/{id}` with chapter summaries and progress, `GET /books/{id}/chapters/{n}`, `book.version` as `ETag`, `304` on no change; `/manifest` deprecated; 62 unit + 33 integration tests pass (`as-built.md` §9) | — |
 
 ## Next, in order
 

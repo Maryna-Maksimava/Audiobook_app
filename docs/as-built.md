@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-19: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves chapters and sentences in the manifest; `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
+Kind: area doc. State 2026-12-19: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -73,9 +73,12 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 | Endpoint | Does |
 |---|---|
 | `POST /books` (multipart field `file`) | checks type and size, stores the file, inserts the book, writes the event; answers 201 with the book |
-| `GET /books` | books of the calling user, newest first |
-| `GET /books/{id}` | one book; 404 also when it belongs to another user |
-| `GET /books/{id}/manifest` | the book with all chapters and sentences, for the player (§9) |
+| `GET /books` | books of the calling user, newest first, each with `progress` (`ETag` over all books) |
+| `GET /books/{id}` | one book with chapter summaries (D28); 404 also when it belongs to another user |
+| `GET /books/{id}/chapters/{n}` | the sentences of one chapter (D28) |
+| `GET /books/{id}/manifest` | the whole book in one answer; deprecated, kept until the web app uses the two calls above (§9) |
+
+The answer shapes are Pydantic models in `ab_library/schemas.py`, the same as `web-api.md` §4. Fields that need parts not written yet are there with an empty value: `voices` and `position` are `null`, the audio counts are 0, `audio` is `null`.
 
 The calling user is the header `X-User-Id` (a UUID). Until the sign-in step (S5) the client sends it itself and nobody verifies it.
 
@@ -298,7 +301,28 @@ Each runs in the transaction that records the event in `inbox`.
 
 Book status: `uploaded` → `ready` (chapter list known; sentences and audio arrive later) or `failed`.
 
-### Manifest
+### Reading the book: book, chapter, `ETag` (D28)
+
+The player reads a book in two calls: `GET /books/{id}` (the book, `progress` and one summary per chapter: title, first line, sentence count, `text_ready`) and `GET /books/{id}/chapters/{n}` (the sentences of one chapter). Both send an `ETag` header `W/"<book id>.<version>"`. `book.version` (migration `library/0006`) is raised by one in the same transaction as every change the reader sees: `book.extracted`, each `chapter.annotated`, `book.failed` (later also each `chunk.ready`). The web app polls with `If-None-Match`; while nothing changed, `library` answers `304` with no body after one indexed read of `book`. `GET /books` sends an `ETag` made from the ids and versions of all the user's books.
+
+```mermaid
+sequenceDiagram
+    participant W as web app
+    participant L as library
+    participant DB as library schema
+    W->>L: GET /books/{id}/chapters/1 (If-None-Match: W/"id.4")
+    L->>DB: select version from book
+    alt version is still 4
+        L-->>W: 304, no body
+    else changed (a chapter annotated, later audio)
+        L->>DB: chapter + segments
+        L-->>W: 200 + ETag W/"id.5"
+    end
+```
+
+Checked 2026-12-19 (`tests/integration/test_read_api.py`): the test book has version ≥ 4 when ready, 3 chapter summaries with 29, 39, 12 sentences and first lines, chapter 1 with 39 sentences in order, 304 on the same `ETag`, 200 after a change, 404 for another user and for a chapter that does not exist.
+
+### Manifest (deprecated)
 
 `GET /api/library/books/{id}/manifest` (beta shape, D23):
 
@@ -309,7 +333,7 @@ Book status: `uploaded` → `ready` (chapter list known; sentences and audio arr
                              "is_dialogue": false, "emotion": null, "audio": null}]}]}
 ```
 
-A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; the proposed replacement (book summary + one chapter per request, `ETag`) is in `web-api.md` §6.
+A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; the replacement (book + one chapter per request, `ETag`) is above.
 
 Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → book `failed` (since 2026-12-19 after 1 attempt, code `bad_file`); another user gets 404 on the manifest.
 
@@ -335,6 +359,7 @@ What they check:
 | `unit/test_log.py` | one JSON line with service and trace id; exception text; Cyrillic not escaped |
 | `integration/test_health.py` | the three routes of the gateway, `/health` with the DB role of each service, request id replaced by the gateway |
 | `integration/test_upload.py` | 415 for a wrong extension or wrong first bytes, 413 above 100 MB, nothing stored after a refusal; another user sees no book and gets 404 (NFR-4, NFR-5) |
+| `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
 
@@ -367,4 +392,4 @@ Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, 
 | emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |
 | `synth` jobs are created when the user sets the voices, event `book.voices_set` (D27) | created right after `annotate`, with the profile of `book.uploaded` | S4b |
-| player reads `GET /books/{id}` + `GET /books/{id}/chapters/{n}` with `ETag` (D28) | one `GET /books/{id}/manifest` with the whole book | S6 |
+| `/manifest` removed (D28) | kept, marked deprecated, next to the two new calls | S6 (when the web app uses the new calls) |

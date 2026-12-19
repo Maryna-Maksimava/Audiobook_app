@@ -1,38 +1,78 @@
-"""Upload + list. US-02, US-03 (delete comes with segments)."""
+"""Books: upload, list, one book with its chapter summaries. BA US-02, US-03; web-api.md §4, D28."""
 import asyncio
+import hashlib
 import logging
 import pathlib
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Header, HTTPException, Request, Response, UploadFile
 
 from ab_common import events
 from ab_common.storage import Storage, TooLarge
+
+from .schemas import Book, BookDetail, Error
 
 MAX_BYTES = 100 * 1024 * 1024  # NFR-5
 # extension -> first bytes of the file
 MAGIC = {"pdf": b"%PDF-", "epub": b"PK\x03\x04", "docx": b"PK\x03\x04"}
 
-router = APIRouter()
+router = APIRouter(tags=["books"])
 lg = logging.getLogger("library.books")
 
 # Set by the gateway after the token check (S5). Until then the caller sends it.
-UserId = Annotated[uuid.UUID, Header(alias="X-User-Id")]
+UserId = Annotated[uuid.UUID, Header(alias="X-User-Id", description="the calling user (set by the gateway after S5)")]
+IfNoneMatch = Annotated[str | None, Header(alias="If-None-Match", description="ETag of the copy the client has")]
+NOT_FOUND = {404: {"model": Error, "description": "no such book, or it belongs to another user"}}
 
-COLS = ("id, title, file_type, file_size, status, language, created_at, "
-        "failure_stage, failure_code, failure_attempts")
+COLS = ("b.id, b.title, b.file_type, b.file_size, b.status, b.language, b.created_at, b.version, "
+        "b.failure_stage, b.failure_code, b.failure_attempts")
+# counts for the progress object; audio counts come with the tts step (S4b)
+PROGRESS = ("coalesce(cc.chapters, 0) as chapters, coalesce(cc.annotated, 0) as chapters_annotated, "
+            "coalesce(sc.segments, 0) as segments")
+PROGRESS_JOIN = (
+    "left join lateral (select count(*) as chapters, count(*) filter (where text_ready) as annotated "
+    "                   from chapter where book_id = b.id) cc on true "
+    "left join lateral (select count(*) as segments from segment s join chapter ch on ch.id = s.chapter_id "
+    "                   where ch.book_id = b.id) sc on true")
 
 
 def view(row: dict) -> dict:
-    """Book row -> API shape: the failure columns become one `failure` object (null unless failed)."""
+    """Book row -> API shape (`schemas.Book`)."""
     stage, code, attempts = (row.pop(k) for k in ("failure_stage", "failure_code", "failure_attempts"))
     row["failure"] = {"stage": stage, "code": code, "attempts": attempts} if row["status"] == "failed" else None
+    row["progress"] = {"chapters": row.pop("chapters", 0), "chapters_annotated": row.pop("chapters_annotated", 0),
+                       "segments": row.pop("segments", 0), "segments_ready": 0, "segments_failed": 0}
+    row["voices"] = None        # D27: set by PUT /books/{id}/voices (not written yet)
+    row["position"] = None      # PLAYBACK_POSITION (not written yet)
     return row
 
 
-@router.post("/books", status_code=201)
+def etag(book_id, version: int) -> str:
+    return f'W/"{book_id}.{version}"'
+
+
+def not_modified(if_none_match: str | None, tag: str) -> bool:
+    if not if_none_match:
+        return False
+    tags = [t.strip().removeprefix("W/") for t in if_none_match.split(",")]
+    return "*" in tags or tag.removeprefix("W/") in tags
+
+
+async def owned_book(c, book_id: uuid.UUID, user: uuid.UUID) -> dict:
+    row = await (await c.execute(
+        f"select {COLS}, {PROGRESS} from book b {PROGRESS_JOIN} where b.id = %s and b.owner_id = %s",
+        (book_id, user))).fetchone()
+    if not row:
+        raise HTTPException(404, "no such book")  # same answer for "not yours"
+    return row
+
+
+@router.post("/books", status_code=201, response_model=Book,
+             responses={413: {"model": Error, "description": "file larger than 100 MB"},
+                        415: {"model": Error, "description": "not pdf, epub or docx, or content does not match"}})
 async def upload(request: Request, file: UploadFile, user: UserId):
+    """Store an uploaded book and start text extraction (event `book.uploaded`)."""
     name = pathlib.PurePath(file.filename or "").name
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext not in MAGIC:
@@ -52,8 +92,8 @@ async def upload(request: Request, file: UploadFile, user: UserId):
     try:
         async with request.app.state.db.connection() as c:  # one transaction: book + event
             row = await (await c.execute(
-                f"insert into book (id, owner_id, title, file_type, file_key, file_size) "
-                f"values (%s, %s, %s, %s, %s, %s) returning {COLS}",
+                "insert into book (id, owner_id, title, file_type, file_key, file_size) "
+                "values (%s, %s, %s, %s, %s, %s) returning *",
                 (book_id, user, name.rsplit(".", 1)[0], ext, key, size))).fetchone()
             await events.emit(c, "book.uploaded", {
                 "book_id": str(book_id), "owner_id": str(user), "file_key": key, "file_type": ext})
@@ -61,22 +101,41 @@ async def upload(request: Request, file: UploadFile, user: UserId):
         store.delete_prefix(f"books/{book_id}")
         raise
     lg.info("book %s uploaded: %s, %d bytes", book_id, ext, size)
-    return view(row)
+    keep = COLS.replace("b.", "").split(", ")
+    return view({k: row[k] for k in keep})
 
 
-@router.get("/books")
-async def list_books(request: Request, user: UserId):
+@router.get("/books", response_model=list[Book])
+async def list_books(request: Request, response: Response, user: UserId,
+                     if_none_match: IfNoneMatch = None):
+    """The caller's books, newest first, with progress. Poll every 5 s while a book is not finished."""
     async with request.app.state.db.connection() as c:
         rows = await (await c.execute(
-            f"select {COLS} from book where owner_id = %s order by created_at desc", (user,))).fetchall()
+            f"select {COLS}, {PROGRESS} from book b {PROGRESS_JOIN} "
+            "where b.owner_id = %s order by b.created_at desc", (user,))).fetchall()
+    tag = 'W/"l-' + hashlib.sha1(",".join(f"{r['id']}.{r['version']}" for r in rows).encode()).hexdigest()[:16] + '"'
+    if not_modified(if_none_match, tag):
+        return Response(status_code=304, headers={"ETag": tag})
+    response.headers["ETag"] = tag
     return [view(r) for r in rows]
 
 
-@router.get("/books/{book_id}")
-async def get_book(request: Request, book_id: uuid.UUID, user: UserId):
+@router.get("/books/{book_id}", response_model=BookDetail, responses={**NOT_FOUND, 304: {"description": "not changed"}})
+async def get_book(request: Request, response: Response, book_id: uuid.UUID, user: UserId,
+                   if_none_match: IfNoneMatch = None):
+    """One book with its chapter summaries (D28). Poll every 3 s with If-None-Match."""
     async with request.app.state.db.connection() as c:
-        row = await (await c.execute(
-            f"select {COLS} from book where id = %s and owner_id = %s", (book_id, user))).fetchone()
-    if not row:
-        raise HTTPException(404, "no such book")  # same answer for "not yours"
-    return view(row)
+        row = await owned_book(c, book_id, user)
+        tag = etag(book_id, row["version"])
+        if not_modified(if_none_match, tag):
+            return Response(status_code=304, headers={"ETag": tag})
+        chapters = await (await c.execute(
+            "select c.position, c.title, c.text_ready, "
+            "       (select count(*) from segment s where s.chapter_id = c.id) as segments, "
+            "       (select s.content from segment s where s.chapter_id = c.id and s.content <> c.title "
+            "         order by s.position limit 1) as first_line "
+            "from chapter c where c.book_id = %s order by c.position", (book_id,))).fetchall()
+    response.headers["ETag"] = tag
+    book = view(row)
+    book["chapters"] = [{**ch, "segments_ready": 0, "segments_failed": 0, "duration_ms": None} for ch in chapters]
+    return book

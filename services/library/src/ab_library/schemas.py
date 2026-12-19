@@ -1,0 +1,93 @@
+"""Answer shapes of `library` (web-api.md §4). They are also the OpenAPI schemas of the service."""
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Emotion = Literal["neutral", "joy", "sadness", "surprise", "fear", "anger"]
+
+
+class Failure(BaseModel):
+    """Why a book failed. `code` is mapped to a Russian text by the web app."""
+    stage: str | None = Field(None, description="job kind that failed: extract, analyse or annotate")
+    code: str = Field(description="no_text_layer, bad_file, type_not_supported, lease_expired, internal")
+    attempts: int | None = Field(None, description="attempts used; 1 for errors that cannot pass on a retry")
+
+
+class Progress(BaseModel):
+    chapters: int = Field(description="chapters found by extraction; 0 until then")
+    chapters_annotated: int = Field(description="chapters whose sentences are stored")
+    segments: int = Field(description="sentences stored so far")
+    segments_ready: int = Field(description="sentences with audio (0 until the tts worker exists)")
+    segments_failed: int = Field(description="sentences whose synthesis failed 3 times")
+
+
+class Voices(BaseModel):
+    narrator: str
+    dialogue: str | None
+    emotions: bool
+
+
+class Position(BaseModel):
+    chapter: int
+    segment_id: uuid.UUID
+    offset_ms: int
+
+
+class Book(BaseModel):
+    id: uuid.UUID
+    title: str
+    file_type: Literal["pdf", "epub", "docx"]
+    file_size: int = Field(description="bytes")
+    status: Literal["uploaded", "extracting", "ready", "failed"]
+    language: Literal["ru", "en"] | None = None
+    created_at: datetime
+    version: int = Field(description="change counter; the ETag of the book answers")
+    progress: Progress
+    voices: Voices | None = Field(None, description="null until the user chose the voices (D27)")
+    position: Position | None = Field(None, description="where the user stopped; null until saved")
+    failure: Failure | None = None
+
+
+class ChapterSummary(BaseModel):
+    position: int = Field(description="0, 1, …; used in /books/{id}/chapters/{position}")
+    title: str
+    first_line: str | None = Field(None, description="first sentence that is not the title")
+    text_ready: bool
+    segments: int
+    segments_ready: int
+    segments_failed: int
+    duration_ms: int | None = Field(None, description="sum of the audio durations, when all is synthesised")
+
+
+class BookDetail(Book):
+    chapters: list[ChapterSummary]
+
+
+class Audio(BaseModel):
+    url: str
+    duration_ms: int
+
+
+class Segment(BaseModel):
+    """One sentence."""
+    id: uuid.UUID
+    position: int = Field(description="inside the chapter, from 0")
+    paragraph: int = Field(description="paragraph number inside the chapter")
+    text: str
+    is_dialogue: bool
+    emotion: Emotion | None = None
+    audio: Audio | None = Field(None, description="null while the sentence waits for synthesis")
+    failed: bool = Field(False, description="synthesis failed 3 times; the player skips it")
+
+
+class Chapter(BaseModel):
+    position: int
+    title: str
+    text_ready: bool
+    segments: list[Segment]
+
+
+class Error(BaseModel):
+    detail: str
