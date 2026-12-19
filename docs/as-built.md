@@ -49,7 +49,7 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 | `libs/common/src/ab_common/` | code shared by services and workers: `app.py` (app factory), `config.py` (settings from environment), `log.py`, `events.py`, `storage.py`, `migrate.py`, `worker.py` (worker loop) |
 | `services/<name>/src/ab_<name>/` | one Python package per service; `main.py` creates the app, other files hold its endpoints |
 | `workers/textprep/src/ab_textprep/` | `extract.py` + `epub.py` (worker `extract`), `annotate.py` (worker `annotate`) |
-| `tools/make_test_epub.py` | writes a small Russian EPUB (3 chapters, 80 sentences, dialogue) for tests |
+| `tools/make_test_epub.py`, `make_test_docx.py`, `make_test_pdf.py` | write the small Russian test book (3 chapters, 80 sentences, dialogue) as EPUB, DOCX or PDF; `make_test_pdf.py --scan` writes a PDF without text |
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
 | `tests/unit/`, `tests/integration/` | pytest tests (§10) |
@@ -123,8 +123,8 @@ Event catalogue (grows per step):
 | `book.extracted` | `pipeline` | `book_id`, `title`, `language`, `chapters[]` = `title` |
 | `chapter.annotated` | `pipeline` | `book_id`, `chapter`, `text_key`, `chunks[]` = `chapter`, `idx`, `first_sentence`, `sentence_count` |
 | `chunk.ready` | `pipeline` | `book_id`, `chapter`, `idx`, `profile`, `segments[]` as reported by the worker |
-| `chunk.failed` | `pipeline` | `book_id`, `chapter`, `idx`, `first_sentence`, `sentence_count`, `profile`, `error` |
-| `book.failed` | `pipeline` | `book_id`, `stage` (`extract`, `analyse` or `annotate`), `chapter`, `error` |
+| `chunk.failed` | `pipeline` | `book_id`, `chapter`, `idx`, `first_sentence`, `sentence_count`, `profile`, `error`, `code` |
+| `book.failed` | `pipeline` | `book_id`, `stage` (`extract`, `analyse` or `annotate`), `chapter`, `error`, `code` (§9 errors; `lease_expired` when the worker stopped answering), `attempts` |
 
 Consumer (`events.consume`): each service has one durable queue `<service>.events`, bound to the event names it handles. Per message, in one transaction: insert the message id into `inbox`; if the id was new, run the handler. The ack goes to the broker after the commit. A second delivery of the same message finds the id and is skipped. A handler that raises puts the message back after 1 s; there is no dead-letter queue yet, so a message that always fails loops.
 
@@ -167,10 +167,10 @@ A job is one row in `pipeline.job`. Workers are clients: they ask for work over 
 | `POST /jobs/claim` | `worker` (name), `kinds[]`, `models[]`, `lease_s` (default 60) | 200 + job (`id`, `kind`, `book_id`, `attempts`, `lease_until`, `payload`), or 204 when nothing fits |
 | `POST /jobs/{id}/heartbeat` | `worker`, `lease_s` | 200 + new `lease_until`; 409 = lease lost, the worker must stop |
 | `POST /jobs/{id}/complete` | `worker`, `result` | 200; 409 = lease lost, result dropped; 422 = result has the wrong shape, job stays leased |
-| `POST /jobs/{id}/fail` | `worker`, `error` | 200 + new status (`queued` or `failed`) |
+| `POST /jobs/{id}/fail` | `worker`, `error`, `code` (default `internal`), `retry` (default true) | 200 + new status (`queued` or `failed`) |
 | `GET /jobs?book_id=` | | debug list |
 
-Life of a job: `queued → leased → done`. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` and `pipeline` publishes `chunk.failed` (for `synth`) or `book.failed` (for `extract`, `analyse`, `annotate`; one failed chapter fails the book in this version).
+Life of a job: `queued → leased → done`. From `leased` it goes back to `queued` when the worker reports a failure or stops sending heartbeats; the third failed attempt makes it `failed` (at once when the worker sent `retry: false`: the same input would fail the same way; the code is kept in `job.error_code`) and `pipeline` publishes `chunk.failed` (for `synth`) or `book.failed` (for `extract`, `analyse`, `annotate`; one failed chapter fails the book in this version).
 
 - Claim = SQL function `claim_job`: picks the first queued row by `priority, created_at` with `FOR UPDATE SKIP LOCKED`, so two workers asking at the same moment get different jobs. It sets the lease and writes a `job_attempt` row.
 - Lease expiry = SQL function `requeue_expired`, called by the sweeper loop in `pipeline` every 2 s. A killed worker loses nothing: its job returns to the queue when the lease runs out (NFR-6).
@@ -233,10 +233,29 @@ Two worker types prepare the text (D25). Both live in `workers/textprep`, run as
 
 Job kind `extract`, one per book (`ab_textprep/extract.py`).
 
-1. Reads the uploaded file from storage. EPUB only; PDF and DOCX raise "not written yet" and the book ends as `failed`.
-2. `epub.py` opens the EPUB (a ZIP), reads the reading order from the package file and chapter titles from the navigation document (EPUB 3) or the NCX file (EPUB 2). One file of the reading order = one chapter. Standard library only.
-3. Language: from the EPUB metadata if it is `ru` or `en`, else by counting Cyrillic against Latin letters.
-4. Writes `books/<id>/raw.json` and reports title, language and the chapter titles.
+1. Reads the uploaded file from storage and picks the reader for its type (`READERS` in `extract.py`). All three readers return the same shape: title, language, chapters of paragraphs.
+2. The reader finds the chapters in the structure of the file only (BA: no guessing from the text):
+
+| Type | Reader | Chapters from | Library |
+|---|---|---|---|
+| EPUB | `epub.py` | one file of the reading order (spine) = one chapter; titles from the navigation document (EPUB 3) or the NCX file (EPUB 2) | standard library |
+| PDF | `pdf.py` | top level of the outline (bookmarks): pages from one bookmark to the next; pages before the first bookmark are a chapter of their own; no bookmarks = one chapter | `pypdf` (BSD-3) |
+| DOCX | `docx.py` | paragraphs with an outline level (Word's "Heading 1" style has level 0, also through `basedOn`) or a style named "heading N"; the highest level used starts the chapters | standard library |
+
+3. A PDF stores lines, not paragraphs. `pdf.paragraphs` joins them back: a line much shorter than the longest line ends a paragraph (a last line, a heading), a line that starts with a dash starts one (Russian dialogue), a word split by a hyphen at a line end is joined, a line that is only a number (page number) is dropped. Headers, footers, columns and footnotes are not handled (BA: out of scope). A PDF with fewer than 20 letters of text is a scan: error `no_text_layer` (no OCR, BA US-02).
+4. Language: from the file metadata if it is `ru` or `en`, else by counting Cyrillic against Latin letters.
+5. Writes `books/<id>/raw.json` and reports title, language and the chapter titles.
+
+Errors (`errors.py`) carry a code that reaches the user (web-api.md §4 `failure`) and say whether a second try can help:
+
+| Exception | `code` | Tried again |
+|---|---|---|
+| `BadFile`: damaged file, not what the extension says, password-protected PDF, no text at all | `bad_file` | no |
+| `NoTextLayer`: PDF without text | `no_text_layer` | no |
+| `NotSupported`: no reader for the type | `type_not_supported` | no |
+| any other exception (a bug, a passing fault) | `internal` | yes, up to 3 attempts |
+
+The test book exists in all three formats (`tools/make_test_epub.py`, `make_test_docx.py`, `make_test_pdf.py`); each gives the same 3 chapters and 29 + 39 + 12 sentences (checked 2026-12-19).
 
 ```json
 {"version": 1, "title": "До первого снега", "language": "ru",
@@ -273,7 +292,7 @@ One worker program (`ab_textprep/annotate.py`) handles both kinds (D26). This ve
 |---|---|
 | `book.extracted` | inserts the `chapter` rows (titles), sets `book.status = 'ready'` and `book.language` |
 | `chapter.annotated` | reads `text/<chapter>.json`, inserts the `segment` rows, sets `chapter.text_ready` |
-| `book.failed` | sets `book.status = 'failed'` |
+| `book.failed` | sets `book.status = 'failed'` and `failure_stage`, `failure_code`, `failure_attempts`; the book answers carry them as `failure` |
 
 Each runs in the transaction that records the event in `inbox`.
 
@@ -292,7 +311,7 @@ Book status: `uploaded` → `ready` (chapter list known; sentences and audio arr
 
 A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; the proposed replacement (book summary + one chapter per request, `ETag`) is in `web-api.md` §6.
 
-Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → 3 attempts, book `failed`; another user gets 404 on the manifest.
+Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → book `failed` (since 2026-12-19 after 1 attempt, code `bad_file`); another user gets 404 on the manifest.
 
 ## 10. Tests and CI
 
@@ -309,14 +328,15 @@ What they check:
 |---|---|
 | `unit/test_storage.py` | atomic write leaves no `.part` file; the 100 MB limit leaves nothing behind; keys that leave the blob directory are refused; `delete_prefix` |
 | `unit/test_epub.py` | EPUB 3 titles from the navigation document, EPUB 2 titles from the NCX file, reading order, skipped non-text spine items, title fallback (heading, then number), paragraph joining |
-| `unit/test_textprep.py` | language guess; dialogue flag (Russian dash paragraph, English quote); the three handlers `extract`, `analyse`, `annotate` on the test book give 29, 39, 12 sentences; PDF/DOCX and broken EPUB raise |
+| `unit/test_textprep.py` | language guess; dialogue flag (Russian dash paragraph, English quote); the three handlers `extract`, `analyse`, `annotate` on the test book as EPUB, DOCX and PDF give 29, 39, 12 sentences; damaged files → `BadFile`, scan → `NoTextLayer`, unknown type → `NotSupported` |
+| `unit/test_pdf_docx.py` | PDF lines back to paragraphs (short line, dash, hyphen, page number), chapters from bookmarks or one chapter; DOCX headings by style name, `basedOn`, direct outline level, no headings = one chapter |
 | `unit/test_pipeline_rules.py` | chunks of 30 cover every sentence once; job priority follows the book |
-| `unit/test_worker.py` | `ab_common.worker`: claim, complete with the result, an exception becomes `fail` (text cut to 500 characters), heartbeat runs during a long job and notices a lost lease |
+| `unit/test_worker.py` | `ab_common.worker`: claim, complete with the result, an exception becomes `fail` with its `code` and `retry` (text cut to 500 characters), heartbeat runs during a long job and notices a lost lease |
 | `unit/test_log.py` | one JSON line with service and trace id; exception text; Cyrillic not escaped |
 | `integration/test_health.py` | the three routes of the gateway, `/health` with the DB role of each service, request id replaced by the gateway |
 | `integration/test_upload.py` | 415 for a wrong extension or wrong first bytes, 413 above 100 MB, nothing stored after a refusal; another user sees no book and gets 404 (NFR-4, NFR-5) |
-| `integration/test_flow.py` | the test book goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a PDF and a DOCX end as `failed` after 3 attempts |
-| `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, expired lease → back in the queue with one more attempt, two claims never return the same job |
+| `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
+| `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
 
 `make test-int` does not touch the dev stack. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
 

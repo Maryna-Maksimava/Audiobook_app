@@ -14,8 +14,10 @@ def _manifest_when_annotated(lib, book_id):
     return wait_for(ready, timeout=90, what="all chapters annotated")
 
 
-def test_test_book_reaches_the_manifest(lib, pipe, test_epub):
-    book = upload(lib, test_epub).json()
+@pytest.mark.parametrize("fmt", ["epub", "docx", "pdf"])
+def test_test_book_reaches_the_manifest(lib, pipe, fmt, request):
+    """The same book as EPUB, DOCX and PDF gives the same chapters and sentences."""
+    book = upload(lib, request.getfixturevalue(f"test_{fmt}")).json()
     m = _manifest_when_annotated(lib, book["id"])
 
     assert m["book"]["language"] == "ru"
@@ -43,21 +45,27 @@ def test_test_book_reaches_the_manifest(lib, pipe, test_epub):
     assert synth == [(0, "queued"), (1000, "queued"), (1001, "queued"), (2000, "queued")]
 
 
-def test_broken_epub_fails_after_three_attempts(lib, pipe, broken_epub):
-    book = upload(lib, broken_epub).json()
-    wait_for(lambda: lib.get(f"/books/{book['id']}").json()["status"] == "failed",
-             timeout=90, what="book failed")
+def _failed(lib, book_id):
+    return wait_for(lambda: (b := lib.get(f"/books/{book_id}").json())["status"] == "failed" and b,
+                    timeout=90, what="book failed")
+
+
+@pytest.mark.parametrize("fixture, code", [("broken_epub", "bad_file"), ("scan_pdf", "no_text_layer")])
+def test_permanent_errors_fail_at_once_with_a_code(lib, pipe, fixture, code, request):
+    book = upload(lib, request.getfixturevalue(fixture)).json()
+    b = _failed(lib, book["id"])
+    assert b["failure"] == {"stage": "extract", "code": code, "attempts": 1}
     (job,) = jobs(pipe, book["id"])
-    assert job["kind"] == "extract" and job["status"] == "failed" and job["attempts"] == 3
-    assert "KeyError" in job["error"]
+    assert job["kind"] == "extract" and job["status"] == "failed" and job["attempts"] == 1
+    assert job["error_code"] == code
     assert lib.get(f"/books/{book['id']}/manifest").json()["chapters"] == []
 
 
-@pytest.mark.parametrize("ext, head", [("pdf", b"%PDF-1.4\n"), ("docx", b"PK\x03\x04")])
-def test_pdf_and_docx_fail_until_extraction_exists(lib, pipe, tmp_path, ext, head):
-    p = tmp_path / f"book.{ext}"
-    p.write_bytes(head + b"\0" * 64)
-    book = upload(lib, p).json()
-    wait_for(lambda: lib.get(f"/books/{book['id']}").json()["status"] == "failed",
-             timeout=90, what=f"{ext} book failed")
-    assert "NotImplementedError" in jobs(pipe, book["id"])[0]["error"]
+def test_damaged_docx_is_a_bad_file(lib, tmp_path):
+    p = tmp_path / "broken.docx"
+    p.write_bytes(b"PK\x03\x04" + b"\0" * 64)
+    assert _failed(lib, upload(lib, p).json()["id"])["failure"]["code"] == "bad_file"
+
+
+def test_book_that_did_not_fail_has_no_failure(lib, test_epub):
+    assert upload(lib, test_epub).json()["failure"] is None

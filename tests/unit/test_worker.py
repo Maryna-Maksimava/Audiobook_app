@@ -60,6 +60,19 @@ def test_exception_is_sent_as_fail():
     path, body = fake.calls[-1]
     assert path == "/jobs/j1/fail"
     assert body["error"] == "ValueError: no text found in the file"
+    assert body["code"] == "internal" and body["retry"] is True
+
+
+def test_error_code_and_no_retry_are_sent():
+    from ab_textprep.errors import NoTextLayer
+    fake = FakePipeline(dict(JOB))
+
+    def scan(job):
+        raise NoTextLayer("the PDF has no text layer")
+
+    _worker(fake, {"extract": scan}).run_one()
+    body = fake.calls[-1][1]
+    assert body["code"] == "no_text_layer" and body["retry"] is False
 
 
 def test_long_error_is_cut():

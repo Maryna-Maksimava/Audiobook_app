@@ -6,6 +6,7 @@ import pytest
 
 from ab_common import storage
 from ab_textprep import annotate, extract
+from ab_textprep.errors import BadFile, NoTextLayer, NotSupported
 from tests.conftest import TEST_BOOK_SENTENCES
 
 
@@ -50,11 +51,14 @@ def _upload(store, path, key="books/b/source.epub"):
     return key
 
 
-def test_full_text_preparation_of_test_book(store, test_epub):
-    key = _upload(store, test_epub)
+@pytest.mark.parametrize("fmt", ["epub", "docx", "pdf"])
+def test_full_text_preparation_of_test_book(store, fmt, request):
+    """The same book in the three formats gives the same chapters and sentences."""
+    path = request.getfixturevalue(f"test_{fmt}")
+    key = _upload(store, path, f"books/b/source.{fmt}")
     raw_key, ctx_key = "books/b/raw.json", "books/b/context.json"
 
-    r = extract.extract({"book_id": "b", "payload": {"file_key": key, "file_type": "epub", "raw_key": raw_key}})
+    r = extract.extract({"book_id": "b", "payload": {"file_key": key, "file_type": fmt, "raw_key": raw_key}})
     assert r["language"] == "ru" and r["title"] == "До первого снега"
     assert [c["title"] for c in r["chapters"]] == ["Деревня у реки", "Письмо", "Первый снег"]
     assert _read(store, raw_key)["version"] == 1
@@ -78,16 +82,33 @@ def test_full_text_preparation_of_test_book(store, test_epub):
     assert any(s["is_dialogue"] for s in last) and not last[0]["is_dialogue"]
 
 
-@pytest.mark.parametrize("ftype", ["pdf", "docx"])
-def test_pdf_and_docx_are_not_written_yet(store, ftype):
-    store.put(f"books/b/source.{ftype}", io.BytesIO(b"%PDF-1.4"))
-    with pytest.raises(NotImplementedError):
-        extract.extract({"book_id": "b", "payload": {"file_key": f"books/b/source.{ftype}",
-                                                     "file_type": ftype, "raw_key": "books/b/raw.json"}})
+def _extract(store, key, ftype):
+    return extract.extract({"book_id": "b", "payload": {"file_key": key, "file_type": ftype,
+                                                        "raw_key": "books/b/raw.json"}})
 
 
-def test_broken_epub_raises(store, broken_epub):
-    key = _upload(store, broken_epub)
-    with pytest.raises(KeyError):           # no META-INF/container.xml in the ZIP
-        extract.extract({"book_id": "b", "payload": {"file_key": key, "file_type": "epub",
-                                                     "raw_key": "books/b/raw.json"}})
+def test_unknown_type_is_not_supported(store):
+    store.put("books/b/source.odt", io.BytesIO(b"x"))
+    with pytest.raises(NotSupported) as e:
+        _extract(store, "books/b/source.odt", "odt")
+    assert e.value.code == "type_not_supported" and e.value.retry is False
+
+
+def test_broken_epub_is_a_bad_file(store, broken_epub):
+    with pytest.raises(BadFile) as e:
+        _extract(store, _upload(store, broken_epub), "epub")
+    assert e.value.code == "bad_file" and e.value.retry is False
+
+
+@pytest.mark.parametrize("ftype, content", [("pdf", b"%PDF-1.4 then nothing"), ("docx", b"PK\x03\x04 broken"),
+                                            ("epub", b"PK\x03\x04 broken")])
+def test_damaged_files_are_bad_files(store, ftype, content):
+    store.put(f"books/b/source.{ftype}", io.BytesIO(content))
+    with pytest.raises(BadFile):
+        _extract(store, f"books/b/source.{ftype}", ftype)
+
+
+def test_scanned_pdf_has_no_text_layer(store, scan_pdf):
+    with pytest.raises(NoTextLayer) as e:
+        _extract(store, _upload(store, scan_pdf, "books/b/source.pdf"), "pdf")
+    assert e.value.code == "no_text_layer" and e.value.retry is False

@@ -20,7 +20,15 @@ lg = logging.getLogger("library.books")
 # Set by the gateway after the token check (S5). Until then the caller sends it.
 UserId = Annotated[uuid.UUID, Header(alias="X-User-Id")]
 
-COLS = "id, title, file_type, file_size, status, language, created_at"
+COLS = ("id, title, file_type, file_size, status, language, created_at, "
+        "failure_stage, failure_code, failure_attempts")
+
+
+def view(row: dict) -> dict:
+    """Book row -> API shape: the failure columns become one `failure` object (null unless failed)."""
+    stage, code, attempts = (row.pop(k) for k in ("failure_stage", "failure_code", "failure_attempts"))
+    row["failure"] = {"stage": stage, "code": code, "attempts": attempts} if row["status"] == "failed" else None
+    return row
 
 
 @router.post("/books", status_code=201)
@@ -53,14 +61,15 @@ async def upload(request: Request, file: UploadFile, user: UserId):
         store.delete_prefix(f"books/{book_id}")
         raise
     lg.info("book %s uploaded: %s, %d bytes", book_id, ext, size)
-    return row
+    return view(row)
 
 
 @router.get("/books")
 async def list_books(request: Request, user: UserId):
     async with request.app.state.db.connection() as c:
-        return await (await c.execute(
+        rows = await (await c.execute(
             f"select {COLS} from book where owner_id = %s order by created_at desc", (user,))).fetchall()
+    return [view(r) for r in rows]
 
 
 @router.get("/books/{book_id}")
@@ -70,4 +79,4 @@ async def get_book(request: Request, book_id: uuid.UUID, user: UserId):
             f"select {COLS} from book where id = %s and owner_id = %s", (book_id, user))).fetchone()
     if not row:
         raise HTTPException(404, "no such book")  # same answer for "not yours"
-    return row
+    return view(row)

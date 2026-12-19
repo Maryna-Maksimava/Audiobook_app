@@ -49,7 +49,9 @@ async def on_chapter_annotated(c, p: dict) -> None:
 
 
 async def on_book_failed(c, p: dict) -> None:
-    await c.execute("update book set status = 'failed' where id = %s", (p["book_id"],))
+    await c.execute(
+        "update book set status = 'failed', failure_stage = %s, failure_code = %s, failure_attempts = %s "
+        "where id = %s", (p.get("stage"), p.get("code") or "internal", p.get("attempts"), p["book_id"]))
 
 
 @router.get("/books/{book_id}/manifest")

@@ -131,7 +131,7 @@ How the screens read these fields:
 | chapter ring, "3 предложения пропущены" | per chapter `segments_ready`, `segments_failed` |
 | voice picker not yet answered | `voices = null` (§5) |
 
-`failure` = `{"stage": "extract", "code": "no_text_layer", "attempts": 3}` or `null`. The web app maps `code` to the Russian text; codes: `no_text_layer`, `bad_file`, `type_not_supported`, `internal`.
+`failure` = `{"stage": "extract", "code": "no_text_layer", "attempts": 1}` or `null` (exists). The web app maps `code` to the Russian text; codes: `no_text_layer`, `bad_file`, `type_not_supported`, `lease_expired`, `internal`. Permanent errors fail after 1 attempt, others after 3 (`as-built.md` §9).
 
 Chapter in `GET /books/{id}/chapters/{n}`:
 
@@ -226,11 +226,9 @@ sequenceDiagram
 | Player | `GET /books/{id}/chapters/{n}`; `GET /audio/{id}` with `X-Accel-Redirect` | `library`, nginx |
 | Player, Chapter list | `segment.wanted` → priority change | `library`, `pipeline` |
 | Player | playback position | `library` (`PLAYBACK_POSITION`) |
-| Failed book | failure `stage` + `code` from the workers, stored on the book | workers, `pipeline` (`book.failed`), `library` |
 | Failed book | `DELETE /books/{id}`, event `book.deleted` → `pipeline` cancels jobs, files removed | `library`, `pipeline` |
 | Player | `emotion` filled | emotion classifier (US-07) |
 | About | `GET /credits` from `TTS_MODEL` | `library` |
-| New book | PDF and DOCX extraction | `extract` worker |
 
 ## 8. Decided in the design session
 

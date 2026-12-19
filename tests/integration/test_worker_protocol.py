@@ -82,6 +82,15 @@ def test_third_failure_fails_the_job(pipe, synth_book):
         pipe.post(f"/jobs/{nxt.json()['id']}/fail", json={"worker": "w-f", "error": "released"})
 
 
+def test_failure_without_retry_fails_at_once(pipe, synth_book):
+    job = _claim(pipe, "w-n").json()
+    r = pipe.post(f"/jobs/{job['id']}/fail",
+                  json={"worker": "w-n", "error": "bad input", "code": "bad_file", "retry": False})
+    assert r.json()["status"] == "failed"
+    st = _status(pipe, job)
+    assert st["status"] == "failed" and st["error_code"] == "bad_file"
+
+
 def test_expired_lease_requeues_the_job(pipe, synth_book):
     job = _claim(pipe, "w-slow", lease_s=1).json()
     time.sleep(4)                               # lease 1 s + sweeper period 2 s

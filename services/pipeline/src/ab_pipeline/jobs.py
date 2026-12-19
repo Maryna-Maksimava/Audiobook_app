@@ -109,10 +109,13 @@ async def emit_failed(c, job: dict) -> None:
         await events.emit(c, "chunk.failed", {
             "book_id": str(job["book_id"]), "chapter": p.get("chapter"), "idx": p.get("idx"),
             "first_sentence": p.get("first_sentence"), "sentence_count": p.get("sentence_count"),
-            "profile": p.get("profile"), "error": job["error"]})
+            "profile": p.get("profile"), "error": job["error"],
+            "code": job.get("error_code") or "internal"})
     else:   # no text -> the book fails (skeleton rule also for one failed chapter)
         await events.emit(c, "book.failed", {"book_id": str(job["book_id"]), "stage": job["kind"],
-                                             "chapter": p.get("chapter"), "error": job["error"]})
+                                             "chapter": p.get("chapter"), "error": job["error"],
+                                             "code": job.get("error_code") or "internal",
+                                             "attempts": job["attempts"]})
 
 
 async def sweeper(app) -> None:
@@ -122,6 +125,8 @@ async def sweeper(app) -> None:
             async with app.state.db.connection() as c:
                 failed = await (await c.execute("select * from requeue_expired(%s)", (MAX_ATTEMPTS,))).fetchall()
                 for j in failed:
+                    j["error_code"] = "lease_expired"
+                    await c.execute("update job set error_code = 'lease_expired' where id = %s", (j["id"],))
                     tok = log.trace_id.set(j["trace_id"] or "-")
                     lg.warning("job %s (%s) failed: lease expired %d times", j["id"], j["kind"], j["attempts"])
                     await emit_failed(c, j)
@@ -155,6 +160,8 @@ class Done(BaseModel):
 class Failed(BaseModel):
     worker: str
     error: str
+    code: str = "internal"      # shown to the user: no_text_layer, bad_file, ...
+    retry: bool = True          # False: the same input fails the same way, do not try again
 
 
 def _job_view(j: dict) -> dict:
@@ -209,10 +216,10 @@ async def complete(request: Request, job_id: uuid.UUID, body: Done):
 async def fail(request: Request, job_id: uuid.UUID, body: Failed):
     async with request.app.state.db.connection() as c:
         j = await (await c.execute(
-            "update job set status = case when attempts >= %s then 'failed' else 'queued' end, "
-            "error = %s, worker = null, lease_until = null, updated_at = now() "
+            "update job set status = case when attempts >= %s or not %s then 'failed' else 'queued' end, "
+            "error = %s, error_code = %s, worker = null, lease_until = null, updated_at = now() "
             "where id = %s and status = 'leased' and worker = %s returning *",
-            (MAX_ATTEMPTS, body.error, job_id, body.worker))).fetchone()
+            (MAX_ATTEMPTS, body.retry, body.error, body.code, job_id, body.worker))).fetchone()
         if not j:
             raise HTTPException(409, "lease lost")
         log.trace_id.set(j["trace_id"] or "-")
@@ -229,5 +236,5 @@ async def list_jobs(request: Request, book_id: uuid.UUID):
     """Debug view, beta."""
     async with request.app.state.db.connection() as c:
         return await (await c.execute(
-            "select id, kind, status, priority, attempts, worker, lease_until, error from job "
+            "select id, kind, status, priority, attempts, worker, lease_until, error, error_code from job "
             "where book_id = %s order by kind, priority", (book_id,))).fetchall()

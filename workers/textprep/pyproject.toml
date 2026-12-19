@@ -2,7 +2,11 @@
 name = "ab-textprep"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["ab-common", "razdel>=0.5"]
+dependencies = [
+    "ab-common",
+    "pypdf>=5.1",
+    "razdel>=0.5",
+]
 
 [tool.uv.sources]
 ab-common = { workspace = true }

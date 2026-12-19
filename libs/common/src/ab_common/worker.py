@@ -1,6 +1,7 @@
 """Worker side of the job protocol (as-built.md §8): claim, heartbeat while working, complete or fail.
 
 A worker is a plain loop, no server. handlers = {kind: fn(job) -> result dict}; an exception fails the attempt.
+An exception may carry `code` (reported to the user) and `retry = False` (the job fails at once).
 """
 import logging
 import os
@@ -53,7 +54,9 @@ class Worker:
         except Exception as e:
             lg.exception("job %s failed", job["id"])
             stop.set()
-            self.http.post(f"/jobs/{job['id']}/fail", json={"worker": self.name, "error": f"{type(e).__name__}: {e}"[:500]})
+            self.http.post(f"/jobs/{job['id']}/fail", json={
+                "worker": self.name, "error": f"{type(e).__name__}: {e}"[:500],
+                "code": getattr(e, "code", "internal"), "retry": getattr(e, "retry", True)})
             return True
         stop.set()
         r = self.http.post(f"/jobs/{job['id']}/complete", json={"worker": self.name, "result": result})
