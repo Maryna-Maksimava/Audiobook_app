@@ -30,7 +30,7 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 
 | Step | Content |
 |---|---|
-| S4b-4 | real Qwen3-TTS 1.7B as a host process (D20, D22); needs the model download (owner) and the voice choice (preset or clone) |
+| S4b-4 | real Qwen3-TTS 1.7B as a host process (D20, D22). Ready on the dev PC (2026-12-29): weights in the Hugging Face cache (`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`, revision `0c0e305`, checksums checked), GPU environment `.venv-tts` (CUDA 12.8 PyTorch 2.11, `qwen-tts` 0.1.1, `faster-qwen3-tts` 0.3.2, the worker packages); on the RTX 3060 12 GB it loads in 12 s, peaks at 5.0 GB VRAM, RTF 0.59 for Russian sentences. Still needs the voice choice (preset or clone) |
 | S5 | `auth`: guest sign-in, token check at the gateway |
 | S6-4 | web: sign-in screen (with S5) |
 | S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
@@ -39,10 +39,9 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 ## Waits for the owner
 
 For S4b-4 (real voices on the GPU):
-- OK to download the Qwen3-TTS 1.7B weights again (about 4–5 GB from Hugging Face; `gpu_bench/bench.py fetch`).
 - Which voice for Russian: the preset voices (Райан, Серена: follow emotion hints, English accent) or a clone of the Russian reference reader `ru_ref` (native, no emotion control), or both in the catalogue. Final model: after the listening ranking (D20).
 
-Answered 2026-12-19: D27–D29 (API proposals of the design session).
+Answered 2026-12-29: the model may be downloaded if 20 GB is enough (it was already on the PC; GPU environment set up). Answered 2026-12-19: D27–D29 (API proposals of the design session).
 
 ## Hazards
 

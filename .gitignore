@@ -5,3 +5,4 @@ deploy/.env
 .venv/
 data/
 .coverage
+.venv-tts/
