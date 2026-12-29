@@ -21,7 +21,7 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 | PDF paragraphs from the page layout | CI run 50548261154 failed: on Linux (DejaVu Sans) the line-length rules gave 14 sentences instead of 12 in chapter 3; paragraphs now come from indents, gaps and font size; the test book in two layouts and two fonts gives exactly its source paragraphs; 74 unit + 40 integration tests pass, also in a Linux container (`as-built.md` §9) | `4256f99` |
 | S4b-1 voices start synthesis (D27) | voice catalogue (`library/0007`), `GET /voices`, `GET /credits`, `PUT /books/{id}/voices` → `book.voices_set`; `pipeline` makes `synth` jobs only with voices, voice switch cancels and requeues from a sentence; 74 unit + 45 integration tests pass (`as-built.md` §13) | `d85a629` |
 | S4b-2 `tts` worker | `workers/tts`: one AAC file per sentence, voice and emotion hint per sentence, runaway guard; test adapter `tone` in the test stack (`tts-test`); `make test-int` in two phases; 81 unit + 46 integration tests pass (`as-built.md` §13) | `3136466` |
-| S4b-3 audio reaches the player | `library` stores `chunk.ready` / `chunk.failed` in `segment_audio`; progress, chapter durations and `audio` per sentence; `GET /audio/{segment}` → nginx `X-Accel-Redirect` with Range; voice switch keeps old audio; 81 unit + 50 integration tests pass (`as-built.md` §13) | — |
+| S4b-3 audio reaches the player | `library` stores `chunk.ready` / `chunk.failed` in `segment_audio`; progress, chapter durations and `audio` per sentence; `GET /audio/{segment}` → nginx `X-Accel-Redirect` with Range; voice switch keeps old audio; 81 unit + 50 integration tests pass (`as-built.md` §13) | `2d28ed4` |
 
 ## Next, in order
 
