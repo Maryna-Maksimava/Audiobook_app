@@ -1,6 +1,6 @@
 # Emotion classifier
 
-Kind: study doc (thesis item 6, BA US-07, US-21, KPI-2). State 2026-12-30: four methods are compared with the rule baseline on the CEDR test set; the best one, a fine-tuned ruBert-base, labels every sentence in the `annotate` worker. The hand-labelled book test set does not exist yet: the sheet tool is ready and waits for the owner's labels.
+Kind: study doc (thesis item 6, BA US-07, US-21, KPI-2). State 2026-12-30: four methods are compared with the rule baseline on the CEDR test set; the best one, a fine-tuned ruBert-base, labels every sentence in the `annotate` worker. The book test set is drawn (250 sentences from nine public-domain stories) and waits for the owner's labels.
 
 ## 1. The task
 
@@ -63,9 +63,11 @@ What the numbers say:
 
 ## 5. The book test set (waits for labels)
 
-`make emotion-sheet BOOKS="book1.epub book2.txt"` (`ml/emotion/make_sheet.py`) prepares the sheet. The books go through the app's own text preparation; sentences of 4–60 words form the pool. Half of the sheet is drawn at random. The other half is drawn from sentences that ruBert-base calls emotional, the same number per emotion, because in fiction most sentences are neutral and a random sample would hold only a handful of angry ones. Which half a sentence came from is kept in `book_test_meta.csv`, out of sight of the person labelling, and the report also gives each model's score on the random half alone, where no model influenced the choice.
+**Stories.** Nine Russian classics from Wikisource in modern spelling, 3 000 sentences: Гоголь «Шинель», Тургенев «Муму», Толстой «Кавказский пленник» and «После бала», Чехов «Смерть чиновника», «Толстый и тонкий», «Хамелеон», «Тоска», Куприн «Чудесный доктор». All are public domain; they were chosen to cover every emotion (grief, fear, anger, joy, a turn from joy to horror). Files and editions: `ml/emotion/data/books/SOURCES.md`.
 
-The person labelling fills the `label` column of `ml/emotion/data/book_test.csv` (one of the six labels, English or Russian). After that `make emotion-train` reports every method on both sets.
+**Sheet.** `make emotion-sheet` (`ml/emotion/make_sheet.py`) prepares it from that folder. The books go through the app's own text preparation; sentences of 4–60 words form the pool. Half of the sheet is drawn at random. The other half is drawn from sentences that ruBert-base calls emotional, the same number per emotion, because in fiction most sentences are neutral and a random sample would hold only a handful of angry ones. Which half a sentence came from is kept in `book_test_meta.csv`, out of sight of the person labelling, and the report also gives each model's score on the random half alone, where no model influenced the choice.
+
+The sheet drawn on 2026-12-30 holds 250 sentences: 125 random and 25 per emotion that the model saw. The person labelling opens `ml/emotion/data/book_test.xlsx` in Excel and picks one of the six labels (in Russian) from the drop-down list of each row; the sentence before is shown in grey for context, and the sheet starts with a short instruction. `make emotion-train` copies the labels into `book_test.csv` and reports every method on both sets; a partly labelled sheet is scored on the labelled rows.
 
 ## 6. In the app
 

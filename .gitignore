@@ -8,3 +8,5 @@ data/
 .venv-tts/
 .venv-ml/
 ml/emotion/results/*.csv
+# the book test set and its stories are kept (small, public domain); `data/` above would hide them
+!ml/emotion/data/

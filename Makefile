@@ -47,13 +47,15 @@ logs:
 # 5 GB). `make emotion-train` downloads CEDR and the base models once (Hugging Face cache), trains and compares
 # the five methods, exports the BERT models to ONNX for the annotate worker (data/models/emotion) and writes
 # ml/emotion/results/REPORT.md. The zero-shot LLM needs about 8 GB of GPU memory: stop `make tts` first.
-# `make emotion-sheet BOOKS="a.epub b.txt"` makes the sheet for the hand-labelled book test set.
+# `make emotion-sheet` makes the sheet for the hand-labelled book test set from the stories in
+# ml/emotion/data/books (BOOKS= names other files or folders).
 ML_PY = $(firstword $(wildcard .venv-ml/Scripts/python.exe .venv-ml/bin/python) .venv-ml/bin/python)
 ML_RUN = cd ml/emotion && PYTHONIOENCODING=utf-8 ../../$(ML_PY) -W ignore
 emotion-env:
 	uv venv .venv-ml -p 3.12 --allow-existing
 	cd ml/emotion && uv pip install -p ../../$(ML_PY) --index-strategy unsafe-best-match -r requirements.txt
 emotion-train:
+	$(if $(wildcard ml/emotion/data/book_test.xlsx),$(ML_RUN) make_sheet.py --import)
 	$(ML_RUN) run_rules.py
 	$(ML_RUN) run_tfidf.py
 	$(ML_RUN) run_bert.py tiny
@@ -62,6 +64,7 @@ emotion-train:
 	$(ML_RUN) export_onnx.py base
 	$(ML_RUN) run_llm.py
 	$(ML_RUN) report.py
+BOOKS ?= ml/emotion/data/books
 emotion-sheet:
 	$(ML_RUN) make_sheet.py $(foreach b,$(BOOKS),$(abspath $(b)))
 

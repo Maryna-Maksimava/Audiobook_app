@@ -13,3 +13,4 @@ onnxruntime
 tokenizers>=0.20,<1
 -e ../../libs/common
 -e ../../workers/textprep
+openpyxl

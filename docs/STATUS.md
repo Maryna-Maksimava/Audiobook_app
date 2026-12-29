@@ -33,14 +33,14 @@ Kind: handoff / status. State 2026-12-30: skeleton S1–S4a run (upload → `ext
 
 | Step | Content |
 |---|---|
-| ML-2 | book test set: the owner picks 3–5 public-domain Russian books and labels the sheet (`make emotion-sheet`, `docs/emotion.md` §5); then `make emotion-train` reports all methods on it and D33 is confirmed or changed |
+| ML-2 | book test set: the owner labels `ml/emotion/data/book_test.xlsx` (250 sentences from nine classic stories, drop-down per row, about an hour; `docs/emotion.md` §5); then `make emotion-train` reports all methods on it and D33 is confirmed or changed |
 | S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
 | T2 | coverage of the services measured inside the containers during `make test-int` (NFR-9: 70 %) |
 
 ## Waits for the owner
 
 - Optional: a Google OAuth client id (Google Cloud console, type "Web application", origin `http://localhost:8090`) in `deploy/.env` as `AUTH_GOOGLE_CLIENT_ID` turns Google sign-in on. Without it the app offers guest sign-in only.
-- For ML-2: which public-domain Russian books to take for the test set (3–5 books or stories; I can fetch them once you name a source), then label the sheet, 200–300 sentences, about an hour. CEDR licence: the dataset card and its repository say Apache-2.0 (checked 2026-12-30); its texts come from LiveJournal, Lenta.ru and Twitter. Confirm that this is fine for the thesis.
+- For ML-2: label `ml/emotion/data/book_test.xlsx` (250 sentences, a drop-down per row, about an hour). CEDR licence: the dataset card and its repository say Apache-2.0 (checked 2026-12-30); its texts come from LiveJournal, Lenta.ru and Twitter. Confirm that this is fine for the thesis.
 
 Answered 2026-12-29: the preset voices for Russian (D31). The model may be downloaded if 20 GB is enough (it was already on the PC; GPU environment set up). Answered 2026-12-19: D27–D29 (API proposals of the design session).
 
