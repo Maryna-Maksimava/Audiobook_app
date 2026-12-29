@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); audio served to the player (S4b-3); web app with a browser test (S6-1 to S6-3); S4b-4 (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); audio served to the player (S4b-3); web app with a browser test (S6-1 to S6-3); real voices: Qwen3-TTS 1.7B on the GPU as a host process (S4b-4); S5 (sign-in) is next.
 
 ## Ran
 
@@ -25,12 +25,12 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 | S6-1 position and "voice this first" | `PUT /books/{id}/position` (`library/0008`), `POST /books/{id}/priority` → `segment.wanted` → `pipeline` moves the chunk and the rest of its chapter to the front; 81 unit + 53 integration tests pass (`as-built.md` §14) | `fd29095` |
 | S6-2 web app | `web/` (Vue 3, TypeScript): library, upload, text preview and voices, preparation, player with highlighting, chapter list, sleep timer, voice switch, failed book with delete, about; phone, tablet, desktop layouts; served by the gateway (D30); `make tts-test` for audio without the GPU; checked in a browser at 375/768/1280 px; 10 vitest + 55 integration tests pass (`as-built.md` §15) | `6576714` |
 | S6-3 browser test, `/manifest` removed | `web/e2e/flow.spec.ts` (Playwright, Chromium, 1280 and 375 px) runs the whole path in a real browser as the last step of `make test-int` and in CI; `/manifest` removed (D28), its tests moved to the chapter calls; 81 unit + 55 integration + 4 browser tests pass (`as-built.md` §10, §15) | `2de96ad` |
+| S4b-4 real voices (D31) | adapter `qwen3` (Qwen3-TTS 1.7B CustomVoice, `faster-qwen3-tts`, preset voices Райан and Серена, chosen by the owner); `make tts-env`, `make tts`, `make voice-samples`; samples served by `library` once their file exists (`library/0009`). On the RTX 3060: the test book's 80 sentences all voiced, 310 s of speech in 202 s, VRAM 5.0 GB; played in the web player. 82 unit + 56 integration + 4 browser tests pass (`as-built.md` §13) | — |
 
 ## Next, in order
 
 | Step | Content |
 |---|---|
-| S4b-4 | real Qwen3-TTS 1.7B as a host process (D20, D22). Ready on the dev PC (2026-12-29): weights in the Hugging Face cache (`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`, revision `0c0e305`, checksums checked), GPU environment `.venv-tts` (CUDA 12.8 PyTorch 2.11, `qwen-tts` 0.1.1, `faster-qwen3-tts` 0.3.2, the worker packages); on the RTX 3060 12 GB it loads in 12 s, peaks at 5.0 GB VRAM, RTF 0.59 for Russian sentences. Still needs the voice choice (preset or clone) |
 | S5 | `auth`: guest sign-in, token check at the gateway |
 | S6-4 | web: sign-in screen (with S5) |
 | S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
@@ -38,10 +38,9 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 
 ## Waits for the owner
 
-For S4b-4 (real voices on the GPU):
-- Which voice for Russian: the preset voices (Райан, Серена: follow emotion hints, English accent) or a clone of the Russian reference reader `ru_ref` (native, no emotion control), or both in the catalogue. Final model: after the listening ranking (D20).
+Nothing.
 
-Answered 2026-12-29: the model may be downloaded if 20 GB is enough (it was already on the PC; GPU environment set up). Answered 2026-12-19: D27–D29 (API proposals of the design session).
+Answered 2026-12-29: the preset voices for Russian (D31). The model may be downloaded if 20 GB is enough (it was already on the PC; GPU environment set up). Answered 2026-12-19: D27–D29 (API proposals of the design session).
 
 ## Hazards
 
@@ -51,5 +50,5 @@ Answered 2026-12-29: the model may be downloaded if 20 GB is enough (it was alre
 - A change of `deploy/postgres/init.sh` takes effect only after `make wipe` (drops all data, also `data/blobs`).
 - PDF paragraphs come from the layout: columns, headers and footers are read as text (BA: out of scope); a PDF without bookmarks is one chapter; across a page break a paragraph whose last line is nearly full and not followed by dialogue is joined with the next one.
 - Later stage, not planned in steps: LLM annotator and character voices, `ARCHITECTURE.md` §12.
-- On the dev stack (`make up`) no `tts` worker runs yet: `synth` jobs stay `queued` until the real worker exists (S4b-4). The test worker `tts-test` makes tones, not speech.
+- On the dev stack `synth` jobs are done only while `make tts` runs (real model, GPU) or `make tts-test` (tones). Never both: they take the same jobs. The real worker takes the first chunk about a minute longer (CUDA graph capture).
 - A worker in the middle of a job when its book is deleted may still write its one output file into `books/<id>/` after the folder was removed; nothing sweeps such orphan folders yet.

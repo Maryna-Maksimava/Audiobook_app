@@ -14,6 +14,26 @@ tts-test: deploy/.env
 	$(DC) --profile tts-test up -d --wait tts-test
 tts-test-stop:
 	$(DC) --profile tts-test stop tts-test
+# The real speech worker: Qwen3-TTS 1.7B on the GPU of this PC, a host process next to the dev stack (D22).
+# `make tts-env` once (CUDA PyTorch + Qwen3-TTS, about 5 GB in .venv-tts; the weights, 4.3 GB, come from the
+# Hugging Face cache or are downloaded once), then `make voice-samples` once, then `make tts` while listening.
+# The worker reaches `pipeline` through the gateway and writes audio to data/blobs like the containers.
+GATEWAY_PORT ?= $(shell sed -n 's/^GATEWAY_PORT=//p' deploy/.env 2>/dev/null || echo 8090)
+TTS_PY = $(firstword $(wildcard .venv-tts/Scripts/python.exe .venv-tts/bin/python) .venv-tts/bin/python)
+TTS_RUN = PIPELINE_URL=http://localhost:$(GATEWAY_PORT)/api/pipeline BLOB_DIR=data/blobs TTS_ADAPTER=qwen3 \
+	HF_HUB_OFFLINE=$(if $(TTS_ALLOW_DOWNLOAD),0,1) TTS_ALLOW_DOWNLOAD=$(TTS_ALLOW_DOWNLOAD) $(TTS_PY) -W ignore -m
+tts-env:
+	uv venv .venv-tts -p 3.12 --allow-existing
+	uv pip install -p $(TTS_PY) --index-url https://download.pytorch.org/whl/cu128 torch
+	uv pip install -p $(TTS_PY) --extra-index-url https://download.pytorch.org/whl/cu128 \
+		qwen-tts faster-qwen3-tts -e libs/common -e workers/tts
+	$(TTS_PY) -c "import torch; assert torch.cuda.is_available(), 'no CUDA GPU'; print(torch.cuda.get_device_name(0))"
+tts:
+	@mkdir -p data/blobs
+	$(TTS_RUN) ab_tts.worker
+voice-samples:
+	@mkdir -p data/blobs
+	$(TTS_RUN) ab_tts.samples
 down:
 	$(DC) down
 wipe:
@@ -62,4 +82,4 @@ cov:
 health:
 	@for s in auth library pipeline; do curl -sS -i localhost:$${GATEWAY_PORT:-8090}/api/$$s/health | grep -iE 'x-request-id|^\{'; echo; done
 
-.PHONY: tts-test tts-test-stop test-web e2e openapi up down wipe ps logs health test test-int test-all cov
+.PHONY: tts-test tts-test-stop tts-env tts voice-samples test-web e2e openapi up down wipe ps logs health test test-int test-all cov

@@ -80,3 +80,13 @@ def test_adapter_by_name():
     assert isinstance(adapters.load("tone"), adapters.Tone)
     with pytest.raises(SystemExit):
         adapters.load("nope")
+
+
+def test_sample_keys_and_qwen_token_cap():
+    from ab_tts import samples
+    assert samples.key("ryan") == "voices/qwen3-tts-1.7b/ryan.m4a"
+    q = adapters.Qwen3.__new__(adapters.Qwen3)             # no model load: the cap is plain arithmetic
+    text = "x" * 100                                         # the worker calls a clip > 22.5 s a runaway
+    assert q.max_tokens(text) / adapters.Qwen3.TOKENS_PER_S > 22.5
+    assert q.max_tokens(text) / adapters.Qwen3.TOKENS_PER_S < 30
+    assert set(adapters.ADAPTERS) == {"tone", "qwen3"}

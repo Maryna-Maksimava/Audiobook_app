@@ -40,9 +40,11 @@ async def list_voices(request: Request, language: str | None = None):
     `languages`), so the voice-switch sheet can show them disabled."""
     async with request.app.state.db.connection() as c:
         rows = await (await c.execute(VOICE_SQL + " order by v.id")).fetchall()
+    store = request.app.state.storage
     for r in rows:
         key = r.pop("sample_key")
-        r["sample_url"] = f"{request.scope.get('root_path', '')}/voices/{r['id']}/sample" if key else None
+        made = bool(key) and store.path(key).exists()      # the file is made with the model (make voice-samples)
+        r["sample_url"] = f"{request.scope.get('root_path', '')}/voices/{r['id']}/sample" if made else None
     if language:
         rows.sort(key=lambda r: language not in r["languages"])
     return rows
@@ -117,6 +119,6 @@ async def sample(request: Request, voice_id: int):
     """5 s preview of a voice (US-08); the file is sent by the gateway (D14)."""
     async with request.app.state.db.connection() as c:
         row = await (await c.execute("select sample_key from voice where id = %s", (voice_id,))).fetchone()
-    if not row or not row["sample_key"]:
+    if not row or not row["sample_key"] or not request.app.state.storage.path(row["sample_key"]).exists():
         raise HTTPException(404, "no sample for this voice yet")
     return Response(headers={"X-Accel-Redirect": f"/_blobs/{row['sample_key']}", "Content-Type": "audio/mp4"})

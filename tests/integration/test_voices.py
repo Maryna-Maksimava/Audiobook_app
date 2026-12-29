@@ -3,11 +3,15 @@
 Runs before the `tts` worker starts (`make test-int`), so synth jobs stay queued and their statuses show
 what `pipeline` did with them.
 """
+import os
+import pathlib
 import uuid
 
+import httpx
+import numpy as np
 import pytest
 
-from tests.integration.conftest import (MODEL, RYAN, SERENA, annotated, api, set_voices, synth_jobs, upload,
+from tests.integration.conftest import (GATEWAY, MODEL, RYAN, SERENA, annotated, api, set_voices, synth_jobs, upload,
                                         wait_for)
 
 
@@ -19,6 +23,27 @@ def test_catalogue(lib):
     assert lib.get(f"/voices/{RYAN}/sample").status_code == 404       # no samples made yet
     (credit,) = lib.get("/credits").json()
     assert credit["licence"] == "Apache-2.0" and "Qwen3-TTS" in credit["attribution"]
+
+
+BLOBS = os.environ.get("AB_BLOBS")
+
+
+@pytest.mark.skipif(not BLOBS, reason="needs AB_BLOBS (the blob folder of the test stack)")
+def test_sample_offered_once_its_file_exists(lib):
+    """`make voice-samples` writes voices/<model>/<voice>.m4a; library then offers it (US-08)."""
+    from ab_tts.encode import to_m4a
+    data, _ = to_m4a(0.1 * np.sin(np.linspace(0, 2 * np.pi * 300, 24_000)).astype(np.float32), 24_000)
+    f = pathlib.Path(BLOBS) / "voices" / MODEL / "serena.m4a"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(data)
+    try:
+        urls = {v["id"]: v["sample_url"] for v in lib.get("/voices").json()}
+        assert urls[RYAN] is None and urls[SERENA] == f"/api/library/voices/{SERENA}/sample"
+        r = httpx.get(GATEWAY + urls[SERENA], timeout=30)
+        assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4" and r.content == data
+    finally:
+        f.unlink()
+    assert lib.get(f"/voices/{SERENA}/sample").status_code == 404
 
 
 @pytest.fixture

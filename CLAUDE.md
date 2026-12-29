@@ -12,12 +12,12 @@ Self-hosted app: upload PDF / EPUB / DOCX → server pipeline → multi-voice, e
 - Use the `write-doc` skill before writing or restructuring a doc (kind + dated state line, one owner doc per fact, sentence rules).
 
 ## Layout
-- `libs/common` (`ab_common`: app factory, config, log with trace id, migrate, events, storage), `services/{auth,library,pipeline}` (FastAPI), `workers/textprep` (two worker programs: `extract`, `annotate`), `workers/tts` (worker `tts`; test adapter `tone`, real model S4b-4), `web/` (Vue 3 + Vite; built into the gateway image), `db/migrations/<schema>/NNNN_*.sql`, `deploy/` (compose, nginx, postgres init).
+- `libs/common` (`ab_common`: app factory, config, log with trace id, migrate, events, storage), `services/{auth,library,pipeline}` (FastAPI), `workers/textprep` (two worker programs: `extract`, `annotate`), `workers/tts` (worker `tts`; adapters `qwen3` on the GPU, `tone` for tests), `web/` (Vue 3 + Vite; built into the gateway image), `db/migrations/<schema>/NNNN_*.sql`, `deploy/` (compose, nginx, postgres init).
 - No ORM: psycopg 3 + raw SQL (D13). A service touches only its own schema; cross-service data goes by event (outbox → RabbitMQ → inbox).
 
 ## Run
 - `make up` (build + start, waits for healthy), `make health`, `make logs`, `make wipe` (drops volumes; needed after a change of `deploy/postgres/init.sh`).
-- Web: `make tts-test` starts the test speech worker on the dev stack (tones instead of speech; `make tts-test-stop`); `cd web && npm run dev` serves the app on :5173 against the dev stack.
+- Web: real speech: `make tts` runs the Qwen3 worker on this PC's GPU (host process, `make tts-env` and `make voice-samples` once); `make tts-test` starts the test speech worker on the dev stack instead (tones; `make tts-test-stop`); `cd web && npm run dev` serves the app on :5173 against the dev stack.
 - Tests: `make test` (unit, nothing running), `make test-web` (vitest + type check), `make test-int` (own compose project `abtest` on :8091, removed after; `KEEP=1` keeps it; ends with the browser test `make e2e`, needs `cd web && npm ci && npx playwright install chromium` once), `make cov`, `make openapi` (rewrite `docs/api/*.json` after an API change; CI fails if stale). CI: `.github/workflows/tests.yml`.
 - Files: `data/blobs/` on the host (not in Git), shared by `library` and the workers.
 - Gateway on `:8090` (`GATEWAY_PORT` in `deploy/.env`); host ports 8080 and 5432 are taken on the dev PC.

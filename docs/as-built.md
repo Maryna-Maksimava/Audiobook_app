@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The worker runs with a test adapter only: the real model is S4b-4. The web app is served by the gateway (§15). No sign-in yet (S5).
+Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The real worker runs Qwen3-TTS 1.7B on the GPU of the dev PC as a host process (`make tts`, §13); CI and the test stack use the test adapter `tone`. The web app is served by the gateway (§15). No sign-in yet (S5).
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -17,7 +17,8 @@ One section per mechanism, with the names used in the code. Terms (outbox, lease
 | `rabbitmq` | RabbitMQ 4 | exchange `audiobook.events` |
 | `extract`, `annotate` | `audiobook-svc` | workers: each is a loop that asks `pipeline` for jobs of its kind; no port |
 | `migrate` | `audiobook-svc` | runs once at start, applies new SQL files, exits |
-| `tts-test` | `audiobook-svc` | only with `--profile tts-test` (the second phase of `make test-int`): the `tts` worker with the test adapter `tone` (§13); the real worker runs on the host (D22) |
+| `tts-test` | `audiobook-svc` | only with `--profile tts-test` (the second phase of `make test-int`): the `tts` worker with the test adapter `tone` (§13); the real worker runs on the host (D22, `make tts`, §13) |
+| `tts` (host process) | `.venv-tts` (not Docker) | `make tts` on the PC with the GPU: the `tts` worker with the adapter `qwen3` (Qwen3-TTS 1.7B); it calls `pipeline` through the gateway and writes to `data/blobs` (D22, §13) |
 
 ```mermaid
 flowchart LR
@@ -474,9 +475,37 @@ For each sentence:
 
 The result is `{"segments": [{"position", "audio_key", "duration_ms"}, …]}`, a failed sentence as `{"position", "failed": true, "error"}`; `pipeline` passes it on in `chunk.ready`.
 
-Adapters: `tone` (test) writes a quiet tone as long as the text would take, a different pitch per voice. It runs in the test stack only, so CI and a PC without a GPU can go through the whole path; it claims jobs of the seeded model `qwen3-tts-1.7b` in its place. The real Qwen3-TTS adapter comes with S4b-4.
+Adapters (`TTS_ADAPTER`):
 
-Checked 2026-12-29: `tests/unit/test_tts.py` (encoding round trip, voice and hint per sentence, runaway rule, one file per sentence, a failing and a runaway sentence fail alone, a chunk with no voiced sentence fails); `tests/integration/test_audio.py` with `tts-test`: the 4 jobs of the test book end `done` after one attempt, with 80 `.m4a` files.
+- `qwen3` is the real model, Qwen3-TTS 1.7B CustomVoice (D20) with the preset voices `ryan` and `serena`. They speak Russian with an English accent; the owner chose them over a clone of the Russian reference reader because they follow the emotion hints (D31). The backend is `faster-qwen3-tts`, which captures CUDA graphs on the first sentence (about a minute) and is fast after that. Generation is capped at 12 audio tokens per second × (3 s + 0.25 s per character), a little past the runaway limit of the worker, so a runaway clip stops early instead of running for minutes. The weights are read from the Hugging Face cache (`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`) or `TTS_MODEL_DIR`; nothing is downloaded unless `TTS_ALLOW_DOWNLOAD=1`.
+- `tone` (test) writes a quiet tone as long as the text would take, a different pitch per voice. It runs in the test stack only, so CI and a PC without a GPU can go through the whole path; it claims jobs of the seeded model `qwen3-tts-1.7b` in its place.
+
+**Running the real worker** (D22: Docker on the dev PC has no NVIDIA runtime, so the worker is a host process):
+
+```mermaid
+flowchart LR
+    subgraph host["dev PC (Windows, RTX 3060)"]
+        W["make tts<br/>ab_tts.worker, adapter qwen3<br/>.venv-tts: CUDA PyTorch"]
+        B[("data/blobs")]
+        HF[("Hugging Face cache<br/>Qwen3-TTS weights")]
+    end
+    subgraph docker["Docker: dev stack"]
+        G["gateway :8090"] --> P["pipeline"]
+        L["library"]
+    end
+    HF --> W
+    W -- "claim, heartbeat, complete<br/>/api/pipeline/jobs/*" --> G
+    W -- "one .m4a per sentence" --> B
+    B -. "same folder, mounted" .- L
+```
+
+1. `make tts-env` once: a separate environment `.venv-tts` (about 5 GB, not in Git) with CUDA 12.8 PyTorch, `qwen-tts`, `faster-qwen3-tts` and the worker packages. It is separate from the workspace `.venv`, so the services and tests stay small.
+2. `make voice-samples` once: the 5 s sample of each voice for the voice picker (`ab_tts/samples.py`, the same Russian sentence for every voice, `voices/<model>/<voice>.m4a`). `library/0009` stores these keys; `GET /voices` gives a `sample_url` only for a voice whose file exists, so a fresh install without the GPU shows no play buttons instead of broken ones.
+3. `make tts` while books should be voiced: the worker claims `synth` jobs through the gateway (`PIPELINE_URL=http://localhost:8090/api/pipeline`) and writes to `data/blobs`, the folder the containers mount.
+
+Checked 2026-12-29: `tests/unit/test_tts.py` (encoding round trip, voice and hint per sentence, runaway rule, one file per sentence, a failing and a runaway sentence fail alone, a chunk with no voiced sentence fails); `tests/integration/test_audio.py` with `tts-test`: the 4 jobs of the test book end `done` after one attempt, with 80 `.m4a` files; `tests/integration/test_voices.py`: a sample is offered and served once its file exists, and not before.
+
+Checked 2026-12-29 with the real model on the dev PC (RTX 3060 12 GB, `make tts` against the dev stack): the test book, 80 sentences with narrator Райан and dialogue voice Серена, all 80 voiced, none failed or runaway; 310 s of speech in 202 s of work (the first chunk 97 s, including about a minute of CUDA graph capture; then about 1.8 × faster than real time); about 48 ms of speech per character; the longest clip 10.1 s; VRAM peak 5.0 GB. The web player plays the book with the highlight following. Samples: 6.6 s and 5.8 s.
 
 ### Audio reaches the player
 
@@ -572,7 +601,7 @@ sequenceDiagram
 
 **Layouts** (NFR-8, thesis item 4): phone below 700 px (bottom sheet for chapters, round upload button), tablet 700–1099 px (two-column book grid, drop zone, wider text), desktop from 1100 px (chapter sidebar in the player, three-column grid). Sheets are native `<dialog>` elements: focus stays inside, Esc closes them.
 
-**Trying it without the GPU.** `make tts-test` starts the test worker on the dev stack: new books are voiced as tones, so the player has real files and timings. `make tts-test-stop` stops it; otherwise every new book gets tones.
+**Real speech.** `make tts` runs the real worker on the PC with the GPU (§13). **Trying it without the GPU.** `make tts-test` starts the test worker on the dev stack: new books are voiced as tones, so the player has real files and timings. `make tts-test-stop` stops it; otherwise every new book gets tones. Run only one of the two: both claim the same jobs.
 
 Checked 2026-12-29 in a browser on the dev stack with `tts-test`, at 375, 768 and 1280 px: upload of the test EPUB, chapter preview, choice of narrator and dialogue voice, start; playback with the highlight following the sentences, ← →, speed, space; the position saved and the book reopened at it; voice switch from the current sentence; sleep timer; a scanned PDF opens the failed screen, delete removes it. `make test-web`: 10 tests; `tests/integration/test_web.py`; the same path runs automatically as the browser test `web/e2e/flow.spec.ts` (§10).
 
