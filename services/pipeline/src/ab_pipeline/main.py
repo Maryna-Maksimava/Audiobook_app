@@ -19,5 +19,6 @@ TAGS = [{"name": "worker protocol", "description": "claim, heartbeat, complete, 
 app = create_app("pipeline", routers=[jobs.router], outbox=True, description=DESCRIPTION, tags=TAGS,
                  consume={"book.uploaded": jobs.on_book_uploaded,
                           "book.voices_set": jobs.on_book_voices_set,
-                          "book.deleted": jobs.on_book_deleted},
+                          "book.deleted": jobs.on_book_deleted,
+                          "segment.wanted": jobs.on_segment_wanted},
                  tasks=[jobs.sweeper])

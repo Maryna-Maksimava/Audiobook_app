@@ -57,6 +57,16 @@ class Position(BaseModel):
     chapter: int
     segment_id: uuid.UUID
     offset_ms: int
+    updated_at: datetime = Field(description="when it was saved; the library's \"Продолжить\" card shows the latest")
+
+
+class PositionIn(BaseModel):
+    segment_id: uuid.UUID = Field(description="the sentence the user is at")
+    offset_ms: int = Field(0, ge=0, description="time inside that sentence's audio")
+
+
+class Wanted(BaseModel):
+    segment_id: uuid.UUID = Field(description="voice this sentence first")
 
 
 class Book(BaseModel):

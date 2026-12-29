@@ -84,6 +84,8 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 | `GET /voices?language=` | the voice catalogue (§13) |
 | `GET /credits` | models the audio is made with, licence and attribution (D11) |
 | `PUT /books/{id}/voices` | chooses the voices and starts synthesis, also the voice switch (D27, §13); `202` |
+| `PUT /books/{id}/position` | `{segment_id, offset_ms}`: where the user stopped (§14); `204` |
+| `POST /books/{id}/priority` | `{segment_id}`: voice this sentence first, event `segment.wanted` (§14); `202` |
 | `DELETE /books/{id}` | deletes the book: rows (chapters and sentences go with it by `on delete cascade`), the event `book.deleted` in the same transaction, then the folder `books/<id>/` with all its files; `204`, or 404 also for another user's book |
 
 The answer shapes are Pydantic models in `ab_library/schemas.py`, the same as `web-api.md` §4. Fields that need parts not written yet are there with an empty value: `voices` and `position` are `null`, the audio counts are 0, `audio` is `null`.
@@ -135,13 +137,14 @@ Event catalogue (grows per step):
 | `chapter.annotated` | `pipeline` | `book_id`, `chapter`, `text_key`, `chunks[]` = `chapter`, `idx`, `first_sentence`, `sentence_count` |
 | `chunk.ready` | `pipeline` | `book_id`, `chapter`, `idx`, `profile`, `segments[]` as reported by the worker |
 | `chunk.failed` | `pipeline` | `book_id`, `chapter`, `idx`, `first_sentence`, `sentence_count`, `profile`, `error`, `code` |
+| `segment.wanted` | `library` | `book_id`, `chapter`, `segment_position` (§14) |
 | `book.voices_set` | `library` | `book_id`, `owner_id`, `language`, `profile` = `id`, `hash`, `model`, `params`; `from_segment` = `chapter`, `position` or null (§13) |
 | `book.deleted` | `library` | `book_id`, `owner_id`; `pipeline` cancels the book's `queued` and `leased` jobs |
 | `book.failed` | `pipeline` | `book_id`, `stage` (`extract`, `analyse` or `annotate`), `chapter`, `error`, `code` (§9 errors; `lease_expired` when the worker stopped answering), `attempts` |
 
 Consumer (`events.consume`): each service has one durable queue `<service>.events`, bound to the event names it handles. Per message, in one transaction: insert the message id into `inbox`; if the id was new, run the handler. The ack goes to the broker after the commit. A second delivery of the same message finds the id and is skipped. A handler that raises puts the message back after 1 s; there is no dead-letter queue yet, so a message that always fails loops.
 
-Consumers now: `pipeline` handles `book.uploaded`, `book.voices_set` and `book.deleted`; `library` handles `book.extracted`, `chapter.annotated`, `book.failed`, `chunk.ready` and `chunk.failed`.
+Consumers now: `pipeline` handles `book.uploaded`, `book.voices_set`, `book.deleted` and `segment.wanted`; `library` handles `book.extracted`, `chapter.annotated`, `book.failed`, `chunk.ready` and `chunk.failed`.
 
 ## 6. File storage
 
@@ -166,7 +169,7 @@ Tables now:
 | Schema | Tables |
 |---|---|
 | `auth` | `outbox` |
-| `library` | `book`, `chapter`, `segment`, `tts_model`, `voice_class`, `voice`, `voice_language`, `render_profile`, `segment_audio`, `outbox`, `inbox` |
+| `library` | `book`, `chapter`, `segment`, `tts_model`, `voice_class`, `voice`, `voice_language`, `render_profile`, `segment_audio`, `playback_position`, `outbox`, `inbox` |
 | `pipeline` | `chunk`, `job`, `job_attempt`, `book_voice`, `outbox`, `inbox`; functions `claim_job`, `requeue_expired` |
 
 The `library` tables are the skeleton version: `file_type`, `status`, `language`, `emotion` are text columns with a CHECK, not the reference tables of `DB.md` §3 (`DB.md` §7 point 2 is open). `segment.paragraph` is not in `DB.md` yet: the player needs it to lay sentences out as paragraphs. The voice tables (migration `library/0007`) follow `DB.md` §3 with real reference tables (`tts_model`, `voice_class`); additions: `voice.follows_emotion`, `book.emotions`, `book.profile_id` (the current profile), `created_at` on `render_profile` and `segment_audio`.
@@ -319,7 +322,7 @@ Book status: `uploaded` → `ready` (chapter list known; sentences and audio arr
 
 ### Reading the book: book, chapter, `ETag` (D28)
 
-The player reads a book in two calls: `GET /books/{id}` (the book, `progress` and one summary per chapter: title, first line, sentence count, `text_ready`) and `GET /books/{id}/chapters/{n}` (the sentences of one chapter). Both send an `ETag` header `W/"<book id>.<version>"`. `book.version` (migration `library/0006`) is raised by one in the same transaction as every change the reader sees: `book.extracted`, each `chapter.annotated`, `book.failed`, `book.voices_set`, each `chunk.ready` and `chunk.failed`. The web app polls with `If-None-Match`; while nothing changed, `library` answers `304` with no body after one indexed read of `book`. `GET /books` sends an `ETag` made from the ids and versions of all the user's books.
+The player reads a book in two calls: `GET /books/{id}` (the book, `progress` and one summary per chapter: title, first line, sentence count, `text_ready`) and `GET /books/{id}/chapters/{n}` (the sentences of one chapter). Both send an `ETag` header `W/"<book id>.<version>"`. `book.version` (migration `library/0006`) is raised by one in the same transaction as every change the reader sees: `book.extracted`, each `chapter.annotated`, `book.failed`, `book.voices_set`, each `chunk.ready` and `chunk.failed`. The web app polls with `If-None-Match`; while nothing changed, `library` answers `304` with no body after one indexed read of `book`. `GET /books` sends an `ETag` made from the ids and versions of all the user's books. Saving the playback position (§14) does not raise `book.version`, so the chapter answers stay cached while the user listens; the two book answers add the time of the saved position to their `ETag` instead.
 
 ```mermaid
 sequenceDiagram
@@ -380,6 +383,7 @@ What they check:
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `unit/test_tts.py` | `tts` worker: AAC encoding, voice and emotion hint per sentence, runaway rule, one file per sentence, bad sentences fail alone (§13) |
+| `integration/test_position.py` | playback position saved and returned; `ETag` rules; priority change after `segment.wanted` (§14) |
 | `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence; progress and chapter answers carry the audio; the file through the gateway with Range, owner check, `/_blobs/` internal; a voice switch keeps old audio before it; a failed sentence is marked (§13) |
 | `integration/test_voices.py` | catalogue and credits; choosing voices queues synthesis; voice switch from a sentence and back; voices set before annotation finished; refused choices (`422`, `409`, `404`) |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
@@ -510,4 +514,12 @@ sequenceDiagram
 ```
 
 Checked 2026-12-29 (`tests/integration/test_audio.py`, with `tts-test`): all 80 sentences of the test book get audio, chapter durations are the sums of the sentence durations; the audio comes through the gateway as `audio/mp4` with `immutable`, a Range request gives `206`, another user gets 404, `/_blobs/` cannot be called from outside; after a switch to Серена from chapter 1, chapter 2 gets new audio and chapter 0 keeps the old; a sentence the model cannot read is `failed`, the others of its chunk have audio.
+
+## 14. Playback position and "voice this first" (S6)
+
+**Position** (BA US-10). `PUT /books/{id}/position` with `{segment_id, offset_ms}` upserts one row per book in `playback_position` (migration `library/0008`; key = book, as a book has one owner, `DB.md` §6 point 4). It refuses a sentence of another book (`422`). The book answers carry `position` = `{chapter, segment_id, offset_ms, updated_at}`; the library's "Продолжить" card shows the book with the latest `updated_at`. The web player saves the position on pause, every 10 s while playing, and when the page is hidden (a `keepalive` request, so it is sent even when the tab closes).
+
+**Voice this first.** When the user clicks a sentence without audio, or "озвучить раньше" in the chapter list, the web app calls `POST /books/{id}/priority` with that sentence. `library` checks the sentence is in the caller's book and writes `segment.wanted` (`book_id`, `chapter`, `segment_position`). `pipeline` (`on_segment_wanted` in `jobs.py`) finds the chunk with that sentence and gives its queued `synth` job, and the queued jobs of the following chunks of the same chapter, priorities below every other queued job of the book: `min - 1000 + (idx - wanted idx)`. So they are claimed next, in reading order, and a later click wins over an earlier one. A job already running is left alone; a chapter not annotated yet has no jobs, and nothing changes. Priorities are global, so in a system with several users this also puts the book before other users' books; acceptable for a self-hosted install with one owner.
+
+Checked 2026-12-29 (`tests/integration/test_position.py`): the position is saved and returned in both book answers, changes the book's `ETag` but not the chapter's; a sentence of another book is refused, another user gets 404; with 4 queued jobs at priorities 0, 1000, 1001, 2000, a click in the second chunk of chapter 1 moves that chunk to −1000; a click on the first sentence of chapter 1 then puts both chunks of the chapter first, in order (−2000, −1999).
 

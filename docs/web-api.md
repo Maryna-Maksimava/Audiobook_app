@@ -98,8 +98,8 @@ flowchart LR
 | `GET /books/{id}/chapters/{n}` | the sentences of chapter `n` with audio | exists |
 | `GET /books/{id}/manifest` | the whole book in one answer (`as-built.md` §9) | exists; removed when the web app uses the two calls above |
 | `PUT /books/{id}/voices` | sets the voices; starts or restarts synthesis (§5) | exists |
-| `POST /books/{id}/priority` | `{segment_id}`: synthesise from this sentence first | new |
-| `PUT /books/{id}/position` | `{segment_id, offset_ms}`: where the user stopped | new |
+| `POST /books/{id}/priority` | `{segment_id}`: synthesise from this sentence first | exists |
+| `PUT /books/{id}/position` | `{segment_id, offset_ms}`: where the user stopped; `204` | exists |
 | `DELETE /books/{id}` | deletes the file, text, audio and rows; `204` | exists |
 
 Book in `GET /books` and `GET /books/{id}`:
@@ -110,7 +110,7 @@ Book in `GET /books` and `GET /books/{id}`:
  "progress": {"chapters": 12, "chapters_annotated": 12,
               "segments": 4310, "segments_ready": 2758, "segments_failed": 3},
  "voices": {"narrator": "vera", "dialogue": "oleg", "emotions": true},
- "position": {"chapter": 2, "segment_id": "…", "offset_ms": 0},
+ "position": {"chapter": 2, "segment_id": "…", "offset_ms": 0, "updated_at": "2026-12-19T21:40:02Z"},
  "failure": null}
 ```
 
@@ -224,8 +224,6 @@ sequenceDiagram
 | all | sign-in, token check at the gateway | `auth`, nginx; S5 |
 | Player, Preparation | real voices: Qwen3-TTS on the GPU (the test stack uses a tone) | `tts` worker; S4b-4 |
 | New book, Voice switch | voice samples (5 s each) | `tts` worker; S4b-4 |
-| Player, Chapter list | `segment.wanted` → priority change | `library`, `pipeline` |
-| Player | playback position | `library` (`PLAYBACK_POSITION`) |
 | Player | `emotion` filled | emotion classifier (US-07) |
 
 ## 8. Decided in the design session

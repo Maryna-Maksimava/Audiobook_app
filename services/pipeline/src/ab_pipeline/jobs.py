@@ -354,3 +354,25 @@ async def list_jobs(request: Request, book_id: uuid.UUID):
         return await (await c.execute(
             "select id, kind, status, priority, attempts, worker, lease_until, error, error_code from job "
             "where book_id = %s order by kind, priority", (book_id,))).fetchall()
+
+
+async def on_segment_wanted(c, p: dict) -> None:
+    """The user wants this sentence now: the queued synth jobs of its chunk and of the chunks after it in the
+    same chapter get priorities below every other queued job of the book, in reading order. A later click
+    wins over an earlier one. (Priorities are global: in a system with several users this also puts the
+    book before other users' books; acceptable for a self-hosted install with one owner.)"""
+    ch = await (await c.execute(
+        "select idx from chunk where book_id = %s and chapter = %s "
+        "and %s >= first_sentence and %s < first_sentence + sentence_count",
+        (p["book_id"], p["chapter"], p["segment_position"], p["segment_position"]))).fetchone()
+    if not ch:      # text not annotated yet: its jobs do not exist; reading order handles it
+        return
+    low = (await (await c.execute(
+        "select coalesce(min(priority), 0) as m from job where book_id = %s and kind = 'synth' "
+        "and status = 'queued'", (p["book_id"],))).fetchone())["m"]
+    n = await c.execute(
+        "update job j set priority = %s - 1000 + (c.idx - %s) from chunk c "
+        "where j.chunk_id = c.id and j.book_id = %s and j.kind = 'synth' and j.status = 'queued' "
+        "and c.chapter = %s and c.idx >= %s and c.idx < %s + 1000",
+        (low, ch["idx"], p["book_id"], p["chapter"], ch["idx"], ch["idx"]))
+    lg.info("book %s: chapter %d from chunk %d first (%d jobs)", p["book_id"], p["chapter"], ch["idx"], n.rowcount)

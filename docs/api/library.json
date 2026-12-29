@@ -318,6 +318,149 @@
         }
       }
     },
+    "/books/{book_id}/position": {
+      "put": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Save Position",
+        "description": "Where the user stopped (BA US-10). The player sends it on pause, on leaving and every 10 s while\nplaying; the library and the player open the book there.",
+        "operationId": "save_position_books__book_id__position_put",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PositionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the sentence is not in this book",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/priority": {
+      "post": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Want Segment",
+        "description": "Voice this sentence first: the user clicked a sentence without audio, or \"озвучить раньше\" in the\nchapter list. `pipeline` moves the chunk with this sentence, and the chunks after it in the chapter, to\nthe front of the book's queue (event `segment.wanted`).",
+        "operationId": "want_segment_books__book_id__priority_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Wanted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the sentence is not in this book",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/{book_id}/chapters/{position}": {
       "get": {
         "tags": [
@@ -1202,15 +1345,44 @@
           "offset_ms": {
             "type": "integer",
             "title": "Offset Ms"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "when it was saved; the library's \"Продолжить\" card shows the latest"
           }
         },
         "type": "object",
         "required": [
           "chapter",
           "segment_id",
-          "offset_ms"
+          "offset_ms",
+          "updated_at"
         ],
         "title": "Position"
+      },
+      "PositionIn": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Segment Id",
+            "description": "the sentence the user is at"
+          },
+          "offset_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset Ms",
+            "description": "time inside that sentence's audio",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id"
+        ],
+        "title": "PositionIn"
       },
       "Progress": {
         "properties": {
@@ -1472,6 +1644,21 @@
         ],
         "title": "VoicesIn",
         "description": "PUT /books/{id}/voices."
+      },
+      "Wanted": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Segment Id",
+            "description": "voice this sentence first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id"
+        ],
+        "title": "Wanted"
       }
     }
   },

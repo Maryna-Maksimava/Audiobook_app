@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response, UploadF
 from ab_common import events
 from ab_common.storage import Storage, TooLarge
 
-from .schemas import Book, BookDetail, Error
+from .schemas import Book, BookDetail, Error, PositionIn, Wanted
 
 MAX_BYTES = 100 * 1024 * 1024  # NFR-5
 # extension -> first bytes of the file
@@ -37,7 +37,9 @@ FAILED = (f"(not {READY} and exists (select 1 from segment_audio a where a.segme
           "and a.status = 'failed' and a.profile_id = b.profile_id))")
 PROGRESS = ("coalesce(cc.chapters, 0) as chapters, coalesce(cc.annotated, 0) as chapters_annotated, "
             "coalesce(sc.segments, 0) as segments, coalesce(sc.ready, 0) as segments_ready, "
-            "coalesce(sc.failed, 0) as segments_failed")
+            "coalesce(sc.failed, 0) as segments_failed, "
+            "pc.position as pos_chapter, pp.segment_id as pos_segment, pp.offset_ms as pos_offset, "
+            "pp.updated_at as pos_at")
 PROGRESS_JOIN = (
     "left join lateral (select count(*) as chapters, count(*) filter (where text_ready) as annotated "
     "                   from chapter where book_id = b.id) cc on true "
@@ -45,7 +47,9 @@ PROGRESS_JOIN = (
     f"                          count(*) filter (where {READY}) as ready, "
     f"                          count(*) filter (where {FAILED}) as failed "
     "                   from segment s join chapter ch on ch.id = s.chapter_id "
-    "                   where ch.book_id = b.id) sc on true")
+    "                   where ch.book_id = b.id) sc on true "
+    "left join playback_position pp on pp.book_id = b.id "
+    "left join segment ps on ps.id = pp.segment_id left join chapter pc on pc.id = ps.chapter_id")
 
 
 def view(row: dict) -> dict:
@@ -58,11 +62,22 @@ def view(row: dict) -> dict:
     row.pop("profile_id")
     # D27: null until PUT /books/{id}/voices; synthesis has not started then
     row["voices"] = {"narrator": narrator, "dialogue": dialogue, "emotions": emotions} if narrator else None
-    row["position"] = None      # PLAYBACK_POSITION (not written yet)
+    chapter, segment, offset = (row.pop(k, None) for k in ("pos_chapter", "pos_segment", "pos_offset"))
+    at = row.get("pos_at")
+    row["position"] = ({"chapter": chapter, "segment_id": segment, "offset_ms": offset, "updated_at": at}
+                       if segment else None)
+    row.pop("pos_at", None)
     return row
 
 
-def etag(book_id, version: int) -> str:
+def stamp(row: dict) -> str:
+    """Version of what the reader sees in a book answer: the change counter plus the saved position (saving
+    the position does not raise `book.version`, so the chapter answers stay cached while playing)."""
+    at = row.get("pos_at")
+    return f"{row['version']}" + (f"p{int(at.timestamp() * 1000)}" if at else "")
+
+
+def etag(book_id, version) -> str:
     return f'W/"{book_id}.{version}"'
 
 
@@ -127,7 +142,7 @@ async def list_books(request: Request, response: Response, user: UserId,
         rows = await (await c.execute(
             f"select {COLS}, {PROGRESS} from book b {PROGRESS_JOIN} "
             "where b.owner_id = %s order by b.created_at desc", (user,))).fetchall()
-    tag = 'W/"l-' + hashlib.sha1(",".join(f"{r['id']}.{r['version']}" for r in rows).encode()).hexdigest()[:16] + '"'
+    tag = 'W/"l-' + hashlib.sha1(",".join(f"{r['id']}.{stamp(r)}" for r in rows).encode()).hexdigest()[:16] + '"'
     if not_modified(if_none_match, tag):
         return Response(status_code=304, headers={"ETag": tag})
     response.headers["ETag"] = tag
@@ -140,7 +155,7 @@ async def get_book(request: Request, response: Response, book_id: uuid.UUID, use
     """One book with its chapter summaries (D28). Poll every 3 s with If-None-Match."""
     async with request.app.state.db.connection() as c:
         row = await owned_book(c, book_id, user)
-        tag = etag(book_id, row["version"])
+        tag = etag(book_id, stamp(row))
         if not_modified(if_none_match, tag):
             return Response(status_code=304, headers={"ETag": tag})
         chapters = await (await c.execute(
@@ -180,3 +195,40 @@ async def delete_book(request: Request, book_id: uuid.UUID, user: UserId):
     await asyncio.to_thread(store.delete_prefix, f"books/{book_id}")
     lg.info("book %s deleted", book_id)
     return Response(status_code=204)
+
+
+@router.put("/books/{book_id}/position", status_code=204,
+            responses={**NOT_FOUND, 422: {"model": Error, "description": "the sentence is not in this book"}})
+async def save_position(request: Request, book_id: uuid.UUID, body: PositionIn, user: UserId):
+    """Where the user stopped (BA US-10). The player sends it on pause, on leaving and every 10 s while
+    playing; the library and the player open the book there."""
+    async with request.app.state.db.connection() as c:
+        await owned_book(c, book_id, user)
+        n = await c.execute(
+            "insert into playback_position (book_id, segment_id, offset_ms) "
+            "select %s, s.id, %s from segment s join chapter ch on ch.id = s.chapter_id "
+            "where s.id = %s and ch.book_id = %s "
+            "on conflict (book_id) do update set segment_id = excluded.segment_id, "
+            "offset_ms = excluded.offset_ms, updated_at = now()",
+            (book_id, body.offset_ms, body.segment_id, book_id))
+        if n.rowcount == 0:
+            raise HTTPException(422, "the sentence is not in this book")
+    return Response(status_code=204)
+
+
+@router.post("/books/{book_id}/priority", status_code=202,
+             responses={**NOT_FOUND, 422: {"model": Error, "description": "the sentence is not in this book"}})
+async def want_segment(request: Request, book_id: uuid.UUID, body: Wanted, user: UserId):
+    """Voice this sentence first: the user clicked a sentence without audio, or "озвучить раньше" in the
+    chapter list. `pipeline` moves the chunk with this sentence, and the chunks after it in the chapter, to
+    the front of the book's queue (event `segment.wanted`)."""
+    async with request.app.state.db.connection() as c:
+        await owned_book(c, book_id, user)
+        seg = await (await c.execute(
+            "select ch.position as chapter, s.position from segment s join chapter ch on ch.id = s.chapter_id "
+            "where s.id = %s and ch.book_id = %s", (body.segment_id, book_id))).fetchone()
+        if not seg:
+            raise HTTPException(422, "the sentence is not in this book")
+        await events.emit(c, "segment.wanted", {"book_id": str(book_id), "chapter": seg["chapter"],
+                                                "segment_position": seg["position"]})
+    return Response(status_code=202)
