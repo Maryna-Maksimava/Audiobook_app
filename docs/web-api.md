@@ -96,7 +96,6 @@ flowchart LR
 | `GET /books` | the caller's books, newest first, with progress (below) | exists |
 | `GET /books/{id}` | one book with chapter summaries, voices, position, failure | exists (`voices`, `position` always `null` yet) |
 | `GET /books/{id}/chapters/{n}` | the sentences of chapter `n` with audio | exists |
-| `GET /books/{id}/manifest` | the whole book in one answer (`as-built.md` §9) | exists; removed when the web app uses the two calls above |
 | `PUT /books/{id}/voices` | sets the voices; starts or restarts synthesis (§5) | exists |
 | `POST /books/{id}/priority` | `{segment_id}`: synthesise from this sentence first | exists |
 | `PUT /books/{id}/position` | `{segment_id, offset_ms}`: where the user stopped; `204` | exists |
@@ -231,5 +230,5 @@ sequenceDiagram
 | Decision | Where |
 |---|---|
 | D27: synthesis starts only after `PUT /books/{id}/voices`; the same event is the voice switch | §5 |
-| D28: manifest split into `GET /books/{id}` + `GET …/chapters/{n}`, polled with `ETag`; `/manifest` removed later | §4, §6 |
+| D28: manifest split into `GET /books/{id}` + `GET …/chapters/{n}`, polled with `ETag`; `/manifest` removed 2026-12-29 | §4, §6 |
 | D29: guest button on the sign-in screen (drawn on the canvas) | §3 |

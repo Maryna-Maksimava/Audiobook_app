@@ -19,7 +19,7 @@ Everything still runs on **one machine** with one `docker compose up`.
 | Component | Kind | Owns | Does |
 |---|---|---|---|
 | `auth` | HTTP service | schema `auth` | Google + anonymous sign-in, issues tokens, answers "who is this request from" |
-| `library` | HTTP service | schema `library` | upload, books, chapters, sentences, voices, settings, playback position, manifest for the player |
+| `library` | HTTP service | schema `library` | upload, books, chapters, sentences, voices, settings, playback position, the book and chapter answers for the player |
 | `pipeline` | HTTP service | schema `pipeline` | job queue + stage orchestration; later usage limits |
 | `extract` | worker (CPU) | nothing | file → raw text: chapters of paragraphs, no interpretation |
 | `annotate` | worker (CPU now; GPU when it uses an LLM, §12) | nothing | text analysis in two steps: `analyse` the book once (book context), then `annotate` each chapter (sentences with labels: dialogue, later speaker and emotion). Now a rules script |

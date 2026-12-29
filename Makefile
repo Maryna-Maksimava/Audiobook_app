@@ -42,8 +42,16 @@ test-int: deploy/.env
 	uv run pytest tests/integration -m "not tts"; s=$$?; \
 	if [ $$s -eq 0 ]; then $(DCT) --profile tts-test up -d --wait tts-test && \
 	  uv run pytest tests/integration -m tts; s=$$?; fi; \
+	if [ $$s -eq 0 ]; then $(MAKE) --no-print-directory e2e; s=$$?; fi; \
 	if [ $$s -ne 0 ]; then $(DCT) --profile tts-test logs --tail=80 library pipeline extract annotate tts-test; fi; \
 	if [ -z "$(KEEP)" ]; then $(DCT) --profile tts-test down -v; rm -rf data/test-blobs; fi; exit $$s
+# browser test of the web app (web/e2e, Playwright) against the running test stack with tts-test; part of
+# test-int. Skipped with a note when Playwright is not installed (cd web && npm ci && npx playwright install chromium).
+e2e:
+	@if [ ! -x web/node_modules/.bin/playwright ]; then echo "e2e skipped: Playwright not installed in web/"; exit 0; fi; \
+	mkdir -p data/e2e && uv run python tools/make_test_epub.py data/e2e/test.epub >/dev/null && \
+	uv run python tools/make_test_pdf.py --scan data/e2e/scan.pdf >/dev/null && \
+	cd web && AB_GATEWAY=http://localhost:$(TEST_PORT) npx playwright test
 test-all: test test-int
 openapi:                       ## write docs/api/<service>.json from the code (OpenAPI 3.0)
 	uv run python tools/export_openapi.py
@@ -54,4 +62,4 @@ cov:
 health:
 	@for s in auth library pipeline; do curl -sS -i localhost:$${GATEWAY_PORT:-8090}/api/$$s/health | grep -iE 'x-request-id|^\{'; echo; done
 
-.PHONY: tts-test tts-test-stop test-web openapi up down wipe ps logs health test test-int test-all cov
+.PHONY: tts-test tts-test-stop test-web e2e openapi up down wipe ps logs health test test-int test-all cov

@@ -25,7 +25,7 @@ def test_accepted_upload_is_listed_only_for_its_owner(lib, test_epub):
     with api(uuid.uuid4()) as other:
         assert book["id"] not in [b["id"] for b in other.get("/books").json()]
         assert other.get(f"/books/{book['id']}").status_code == 404
-        assert other.get(f"/books/{book['id']}/manifest").status_code == 404
+        assert other.get(f"/books/{book['id']}/chapters/0").status_code == 404
 
 
 @pytest.mark.parametrize("name, content", [

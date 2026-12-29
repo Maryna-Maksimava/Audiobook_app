@@ -1,5 +1,5 @@
 """Book text: chapters when `book.extracted` arrives, sentences per chapter on `chapter.annotated`;
-served one chapter at a time (D28) and, until the web app uses that, as the whole-book manifest."""
+served one chapter at a time (D28)."""
 import asyncio
 import json
 import logging
@@ -91,30 +91,3 @@ async def chapter(request: Request, response: Response, book_id: uuid.UUID, posi
     return {"position": ch["position"], "title": ch["title"], "text_ready": ch["text_ready"],
             "segments": segments}
 
-
-@router.get("/books/{book_id}/manifest", deprecated=True, responses=NOT_FOUND)
-async def manifest(request: Request, book_id: uuid.UUID, user: UserId):
-    """The whole book in one answer, without audio. Replaced by /books/{id} + /books/{id}/chapters/{n}
-    (D28), which carry the audio; removed when the web app uses those."""
-    async with request.app.state.db.connection() as c:
-        book = await (await c.execute(
-            "select id, title, status, language from book where id = %s and owner_id = %s",
-            (book_id, user))).fetchone()
-        if not book:
-            raise HTTPException(404, "no such book")
-        rows = await (await c.execute(
-            "select c.position as chapter, c.title, c.text_ready, s.id, s.position, s.paragraph, s.content, "
-            "s.is_dialogue, s.emotion "
-            "from chapter c left join segment s on s.chapter_id = c.id "
-            "where c.book_id = %s order by c.position, s.position", (book_id,))).fetchall()
-    chapters: list[dict] = []
-    for r in rows:
-        if not chapters or chapters[-1]["position"] != r["chapter"]:
-            chapters.append({"position": r["chapter"], "title": r["title"], "text_ready": r["text_ready"],
-                             "segments": []})
-        if r["id"] is None:     # chapter without sentences yet
-            continue
-        chapters[-1]["segments"].append({
-            "id": r["id"], "position": r["position"], "paragraph": r["paragraph"], "text": r["content"],
-            "is_dialogue": r["is_dialogue"], "emotion": r["emotion"], "audio": None})
-    return {"book": book, "chapters": chapters}

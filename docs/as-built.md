@@ -80,7 +80,6 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 | `GET /books` | books of the calling user, newest first, each with `progress` (`ETag` over all books) |
 | `GET /books/{id}` | one book with chapter summaries (D28); 404 also when it belongs to another user |
 | `GET /books/{id}/chapters/{n}` | the sentences of one chapter (D28) |
-| `GET /books/{id}/manifest` | the whole book in one answer; deprecated, kept until the web app uses the two calls above (§9) |
 | `GET /audio/{segment}?p=` | audio of one sentence, sent by the gateway (D14, §13) |
 | `GET /voices?language=` | the voice catalogue (§13) |
 | `GET /credits` | models the audio is made with, licence and attribution (D11) |
@@ -242,7 +241,7 @@ Worker side: `ab_common.worker.Worker(name, {kind: function})`. The loop claims 
 
 Checked 2026-12-05 with curl as the worker: wrong kind → 204; complete by another worker → 409; chapters of 45 and 10 sentences → chunks 30, 15, 10; a job claimed 3 times without heartbeat → `failed`, `chunk.failed` published; heartbeat extends the lease; all events carry the trace id of the upload request.
 
-## 9. Text preparation and the manifest
+## 9. Text preparation and the reader's answers
 
 Two worker types prepare the text (D25). Both live in `workers/textprep`, run as separate containers.
 
@@ -342,20 +341,11 @@ sequenceDiagram
 
 Checked 2026-12-19 (`tests/integration/test_read_api.py`): the test book has version ≥ 4 when ready, 3 chapter summaries with 29, 39, 12 sentences and first lines, chapter 1 with 39 sentences in order, 304 on the same `ETag`, 200 after a change, 404 for another user and for a chapter that does not exist.
 
-### Manifest (deprecated)
+### The manifest (removed)
 
-`GET /api/library/books/{id}/manifest` (beta shape, D23):
+Until 2026-12-29 `GET /books/{id}/manifest` sent the whole book in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book, again on every poll. D28 replaced it with the two calls above; it was removed when the web app (§15) started to use them.
 
-```json
-{"book": {"id": "…", "title": "test-book", "status": "ready", "language": "ru"},
- "chapters": [{"position": 0, "title": "Деревня у реки", "text_ready": true,
-               "segments": [{"id": "…", "position": 0, "paragraph": 0, "text": "Деревня у реки",
-                             "is_dialogue": false, "emotion": null, "audio": null}]}]}
-```
-
-A chapter with `text_ready: false` has no segments yet. `audio` is `null` until the sentence is synthesised (S4b: `{url, duration_ms}`). The whole book comes in one answer: 14 kB for 80 sentences, so about 1 MB for a 300-page book; the replacement (book + one chapter per request, `ETag`) is above.
-
-Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → book `failed` (since 2026-12-19 after 1 attempt, code `bad_file`); another user gets 404 on the manifest.
+Checked 2026-12-05: `tools/make_test_epub.py` book → 3 chapters, 29 + 39 + 12 sentences, chunks 29, 30 + 9, 12, 4 `synth` jobs queued (run with 3 `annotate` containers; the book is too small to show chapters on different workers); a ZIP without EPUB content → book `failed` (since 2026-12-19 after 1 attempt, code `bad_file`).
 
 ## 10. Tests and CI
 
@@ -382,16 +372,17 @@ What they check:
 | `integration/test_delete.py` | delete of a prepared book: `204`, then 404 on the book and its chapters, the files folder is gone, `synth` jobs `cancelled`; delete right after upload leaves no open job; another user gets 404 |
 | `unit/test_openapi.py` | 3.1 → 3.0 rewrite rules; the three documents are valid OpenAPI 3.0, every operation has a tag and a text; `docs/api/` matches the code (§12) |
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
-| `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
+| `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → book and chapter answers with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `unit/test_tts.py` | `tts` worker: AAC encoding, voice and emotion hint per sentence, runaway rule, one file per sentence, bad sentences fail alone (§13) |
 | `web/src/**/*.test.ts` (vitest, `make test-web`) | web app: status texts and links per book state, Russian plurals, clock; the player's timeline (time ↔ sentence, ready part, skipping failed sentences) (§15) |
+| `web/e2e/flow.spec.ts` (Playwright, Chromium; `make e2e`, last step of `make test-int`) | the web app in a real browser at 1280 and 375 px, against the test stack with `tts-test`: upload → text preview → voice → play; the highlight moves on by itself, → and space work, the position is saved on pause and a reload opens the same sentence, the library offers to continue; a scanned PDF → failed screen → delete (§15) |
 | `integration/test_web.py` | the gateway serves the web app: `index.html` for the app's paths, hashed assets cached, unknown `/api/` paths still 404 (§15) |
 | `integration/test_position.py` | playback position saved and returned; `ETag` rules; priority change after `segment.wanted` (§14) |
 | `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence; progress and chapter answers carry the audio; the file through the gateway with Range, owner check, `/_blobs/` internal; a voice switch keeps old audio before it; a failed sentence is marked (§13) |
 | `integration/test_voices.py` | catalogue and credits; choosing voices queues synthesis; voice switch from a sentence and back; voices set before annotation finished; refused choices (`422`, `409`, `404`) |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
 
-`make test-int` does not touch the dev stack. It runs in two phases: first the tests that act as a worker themselves or check queued jobs, with no `tts` worker running; then it starts `tts-test` and runs the tests marked `tts` (`pytest -m tts`), which need audio to be made. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
+`make test-int` does not touch the dev stack. It runs in two phases: first the tests that act as a worker themselves or check queued jobs, with no `tts` worker running; then it starts `tts-test` and runs the tests marked `tts` (`pytest -m tts`), which need audio to be made, and the browser test of the web app (`make e2e`, Playwright). Without Playwright installed in `web/` the browser test is skipped with a note; CI installs it. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
 
 ```mermaid
 flowchart LR
@@ -419,7 +410,6 @@ Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, 
 | chapter heading | also stored as the first sentence of the chapter (it will be read aloud) | decide with the player |
 | emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |
-| `/manifest` removed (D28) | kept, marked deprecated, next to the two new calls | S6 (when the web app uses the new calls) |
 
 ## 12. API documentation (OpenAPI 3.0)
 
@@ -584,5 +574,5 @@ sequenceDiagram
 
 **Trying it without the GPU.** `make tts-test` starts the test worker on the dev stack: new books are voiced as tones, so the player has real files and timings. `make tts-test-stop` stops it; otherwise every new book gets tones.
 
-Checked 2026-12-29 in a browser on the dev stack with `tts-test`, at 375, 768 and 1280 px: upload of the test EPUB, chapter preview, choice of narrator and dialogue voice, start; playback with the highlight following the sentences, ← →, speed, space; the position saved and the book reopened at it; voice switch from the current sentence; sleep timer; a scanned PDF opens the failed screen, delete removes it. `make test-web`: 10 tests; `tests/integration/test_web.py`.
+Checked 2026-12-29 in a browser on the dev stack with `tts-test`, at 375, 768 and 1280 px: upload of the test EPUB, chapter preview, choice of narrator and dialogue voice, start; playback with the highlight following the sentences, ← →, speed, space; the position saved and the book reopened at it; voice switch from the current sentence; sleep timer; a scanned PDF opens the failed screen, delete removes it. `make test-web`: 10 tests; `tests/integration/test_web.py`; the same path runs automatically as the browser test `web/e2e/flow.spec.ts` (§10).
 

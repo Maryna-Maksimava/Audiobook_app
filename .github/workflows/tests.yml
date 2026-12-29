@@ -2,7 +2,8 @@
 #   unit         no services; pytest tests/unit with line coverage
 #   web          the Vue app: type check and vitest (web/src/**/*.test.ts)
 #   integration  builds the images and starts the whole stack as compose project `abtest`
-#                (make test-int), then pytest tests/integration through the gateway
+#                (make test-int), then pytest tests/integration through the gateway, then the browser
+#                test of the web app (make e2e, Playwright + Chromium)
 # The GPU worker (`tts`) is not part of CI: runners have no GPU.
 name: tests
 
@@ -50,11 +51,24 @@ jobs:
   integration:
     needs: [unit, web]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
       - run: uv sync --frozen
+      - uses: actions/setup-node@v4          # for the browser test (make e2e, part of make test-int)
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+        working-directory: web
       - run: make test-int
+      - uses: actions/upload-artifact@v4     # screenshots and traces of a failed browser test
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          if-no-files-found: ignore

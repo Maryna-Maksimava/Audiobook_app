@@ -67,7 +67,7 @@ def test_library_paths_and_shapes(documents):
     doc = documents["library"]
     assert {"/books", "/books/{book_id}", "/books/{book_id}/chapters/{position}"} <= set(doc["paths"])
     assert doc["paths"]["/books/{book_id}"]["delete"]["responses"].keys() >= {"204", "404"}
-    assert doc["paths"]["/books/{book_id}/manifest"]["get"]["deprecated"] is True
+    assert "/books/{book_id}/manifest" not in doc["paths"]      # removed (D28): the web app reads chapters
     book = doc["components"]["schemas"]["Book"]["properties"]
     assert book["failure"]["nullable"] is True and book["status"]["enum"] == ["uploaded", "extracting",
                                                                              "ready", "failed"]

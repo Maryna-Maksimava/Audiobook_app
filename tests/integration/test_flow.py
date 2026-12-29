@@ -1,4 +1,4 @@
-"""Upload → extract → analyse → annotate per chapter → manifest, through events and workers
+"""Upload → extract → analyse → annotate per chapter → book and chapter answers, through events and workers
 (as-built.md §5, §8, §9). Needs the `extract` and `annotate` containers."""
 import pytest
 
@@ -6,33 +6,36 @@ from tests.conftest import TEST_BOOK_SENTENCES
 from tests.integration.conftest import jobs, set_voices, synth_jobs, upload, wait_for
 
 
-def _manifest_when_annotated(lib, book_id):
+def _text_when_annotated(lib, book_id):
+    """The book answer plus every chapter with its sentences, once all chapters are annotated."""
     def ready():
-        m = lib.get(f"/books/{book_id}/manifest").json()
-        if m["book"]["status"] == "ready" and m["chapters"] and all(c["text_ready"] for c in m["chapters"]):
-            return m
-    return wait_for(ready, timeout=90, what="all chapters annotated")
+        b = lib.get(f"/books/{book_id}").json()
+        if b["status"] == "ready" and b["chapters"] and all(c["text_ready"] for c in b["chapters"]):
+            return b
+    b = wait_for(ready, timeout=90, what="all chapters annotated")
+    return b, [lib.get(f"/books/{book_id}/chapters/{c['position']}").json() for c in b["chapters"]]
 
 
 @pytest.mark.parametrize("fmt", ["epub", "docx", "pdf"])
-def test_test_book_reaches_the_manifest(lib, pipe, fmt, request):
+def test_test_book_reaches_the_reader(lib, pipe, fmt, request):
     """The same book as EPUB, DOCX and PDF gives the same chapters and sentences."""
     book = upload(lib, request.getfixturevalue(f"test_{fmt}")).json()
-    m = _manifest_when_annotated(lib, book["id"])
+    b, chapters = _text_when_annotated(lib, book["id"])
 
-    assert m["book"]["language"] == "ru"
-    assert [c["title"] for c in m["chapters"]] == ["Деревня у реки", "Письмо", "Первый снег"]
-    assert [c["position"] for c in m["chapters"]] == [0, 1, 2]
-    assert [len(c["segments"]) for c in m["chapters"]] == TEST_BOOK_SENTENCES
-    for ch in m["chapters"]:
+    assert b["language"] == "ru"
+    assert [c["title"] for c in chapters] == ["Деревня у реки", "Письмо", "Первый снег"]
+    assert [c["position"] for c in chapters] == [0, 1, 2]
+    assert [len(c["segments"]) for c in chapters] == TEST_BOOK_SENTENCES
+    assert [c["segments"] for c in b["chapters"]] == TEST_BOOK_SENTENCES
+    for ch in chapters:
         pos = [s["position"] for s in ch["segments"]]
         assert pos == list(range(len(pos)))
         assert all(s["audio"] is None and s["emotion"] is None for s in ch["segments"])
         paras = [s["paragraph"] for s in ch["segments"]]
         assert paras == sorted(paras)
-    first = m["chapters"][1]["segments"][0]
+    first = chapters[1]["segments"][0]
     assert first["text"] == "Письмо" and first["is_dialogue"] is False
-    assert any(s["is_dialogue"] for s in m["chapters"][1]["segments"])
+    assert any(s["is_dialogue"] for s in chapters[1]["segments"])
 
     # Queue: one extract, one analyse, one annotate per chapter, synth per chunk of 30 sentences.
     def all_annotated():
@@ -62,7 +65,7 @@ def test_permanent_errors_fail_at_once_with_a_code(lib, pipe, fixture, code, req
     (job,) = jobs(pipe, book["id"])
     assert job["kind"] == "extract" and job["status"] == "failed" and job["attempts"] == 1
     assert job["error_code"] == code
-    assert lib.get(f"/books/{book['id']}/manifest").json()["chapters"] == []
+    assert lib.get(f"/books/{book['id']}").json()["chapters"] == []
 
 
 def test_damaged_docx_is_a_bad_file(lib, tmp_path):
