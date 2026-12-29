@@ -32,6 +32,8 @@ async function out() {
 }
 
 const FIXED: Credit[] = [
+  { name: 'ruBert-base', role: 'распознавание эмоций (дообучена на CEDR)', licence: 'Apache-2.0', attribution: 'SberDevices / ai-forever (huggingface.co/ai-forever/ruBert-base)' },
+  { name: 'CEDR', role: 'данные для обучения эмоций', licence: 'Apache-2.0', attribution: 'Sboev, Naumov, Rybka, 2021 (github.com/sag111/CEDR)' },
   { name: 'Inter', role: 'шрифт интерфейса', licence: 'SIL OFL 1.1', attribution: 'Rasmus Andersson' },
   { name: 'Literata', role: 'шрифт текста книги', licence: 'SIL OFL 1.1', attribution: 'TypeTogether для Google' },
   { name: 'Vue', role: 'веб-интерфейс', licence: 'MIT', attribution: 'Evan You и участники' },

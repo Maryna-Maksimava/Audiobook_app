@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The real worker runs Qwen3-TTS 1.7B on the GPU of the dev PC as a host process (`make tts`, §13); CI and the test stack use the test adapter `tone`. The web app is served by the gateway (§15). Sign-in as a guest; the gateway takes the user from a signed token (§16); Google sign-in is built but off until a client id is set.
+Kind: area doc. State 2026-12-30: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The real worker runs Qwen3-TTS 1.7B on the GPU of the dev PC as a host process (`make tts`, §13); CI and the test stack use the test adapter `tone`. The web app is served by the gateway (§15). Sign-in as a guest; the gateway takes the user from a signed token (§16); Google sign-in is built but off until a client id is set. Every Russian sentence gets an emotion label from a fine-tuned ruBert-base (§9, `docs/emotion.md`).
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -287,7 +287,7 @@ The test book exists in all three formats (`tools/make_test_epub.py`, `make_test
 
 ### `annotate` worker: text analysis in two job kinds
 
-One worker program (`ab_textprep/annotate.py`) handles both kinds (D26). This version is a rules script (`rules-1`).
+One worker program (`ab_textprep/annotate.py`) handles both kinds (D26). Sentences and dialogue are found by rules (`rules-1`); the emotion of each sentence by a trained model (`emotion.py`, D33).
 
 `analyse`, one job per book, queued after `extract`. It writes the book context `books/<id>/context.json`: what holds for the whole book and every chapter job needs. Now that is the language and an empty character list; the later LLM version puts the characters and their traits here (`ARCHITECTURE.md` §12).
 
@@ -300,14 +300,15 @@ One worker program (`ab_textprep/annotate.py`) handles both kinds (D26). This ve
 1. Reads the context and the chapter's paragraphs from `raw.json`.
 2. Splits each paragraph into sentences with the library `razdel` (rule-based, made for Russian, MIT licence).
 3. Dialogue flag: Russian = the paragraph starts with a dash, then every sentence of that paragraph is flagged (the narrator's remark inside the line is flagged too); English = the sentence starts with a quote mark.
-4. Writes `books/<id>/text/<chapter>.json`, reports the sentence count and `context_delta` (additions to the context found in this chapter; always `null` now, and nothing merges it yet).
+4. Emotion (Russian chapters only): every sentence gets one of joy, sadness, surprise, fear, anger, neutral. The model is a fine-tuned ruBert-base exported to ONNX, run on the CPU with onnxruntime (`emotion.py`); its folder is `data/models/emotion/<EMOTION_MODEL>` on the host, mounted read-only (default `bert-base-onnx`, made by `make emotion-train`). Without it the rule baseline (`emotion_rules.py`) labels the sentences. How the model was chosen and how well it works: `docs/emotion.md`.
+5. Writes `books/<id>/text/<chapter>.json`, reports the sentence count and `context_delta` (additions to the context found in this chapter; always `null` now, and nothing merges it yet).
 
 ```json
-{"version": 1, "chapter": 1, "annotator": "rules-1",
- "sentences": [{"text": "— Это от Миши?", "paragraph": 3, "is_dialogue": true, "speaker": null, "emotion": null}]}
+{"version": 1, "chapter": 1, "annotator": "rules-1+emotion:bert-base-onnx",
+ "sentences": [{"text": "Руки у неё дрожали.", "paragraph": 3, "is_dialogue": false, "speaker": null, "emotion": "fear"}]}
 ```
 
-`speaker` and `emotion` are in the format and always `null`: nothing fills them yet.
+`speaker` is in the format and always `null`: nothing fills it yet. `library` stores `emotion` with the sentence; the player shows it, and the `tts` worker turns it into a hint for voices that follow one (§13).
 
 ### What `library` stores
 
@@ -363,6 +364,7 @@ What they check:
 |---|---|
 | `unit/test_storage.py` | atomic write leaves no `.part` file; the 100 MB limit leaves nothing behind; keys that leave the blob directory are refused; `delete_prefix` |
 | `unit/test_epub.py` | EPUB 3 titles from the navigation document, EPUB 2 titles from the NCX file, reading order, skipped non-text spine items, title fallback (heading, then number), paragraph joining |
+| `unit/test_emotion_rules.py` | the rule baseline on typical sentences, negation, "?!"; the worker falls back to rules without a model; with the trained model installed (skipped elsewhere) it labels joy, sadness, neutral sentences (`docs/emotion.md`) |
 | `unit/test_textprep.py` | language guess; dialogue flag (Russian dash paragraph, English quote); the three handlers `extract`, `analyse`, `annotate` on the test book as EPUB, DOCX and PDF give 29, 39, 12 sentences; damaged files → `BadFile`, scan → `NoTextLayer`, unknown type → `NotSupported` |
 | `unit/test_pdf_docx.py` | PDF lines back to paragraphs from the layout (indents with long last lines, space between paragraphs, a wrapped dash, heading, hyphen, page break) and in the plain-text fallback; the test book in both layouts gives exactly its source paragraphs; chapters from bookmarks or one chapter; DOCX headings by style name, `basedOn`, direct outline level, no headings = one chapter |
 | `unit/test_pipeline_rules.py` | chunks of 30 cover every sentence once; job priority follows the book |
@@ -411,7 +413,6 @@ Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, 
 | object storage with an S3 API, workers use presigned URLs | host directory behind `ab_common.storage`, shared by services and workers | D19, D21, no date |
 | book title | file name; the title inside the EPUB is in `book.extracted` but not used | no date |
 | chapter heading | also stored as the first sentence of the chapter (it will be read aloud) | decide with the player |
-| emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted (the gateway does not check tokens there) | hardening phase |
 
 ## 12. API documentation (OpenAPI 3.0)

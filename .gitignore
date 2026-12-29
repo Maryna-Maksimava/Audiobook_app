@@ -6,3 +6,5 @@ deploy/.env
 data/
 .coverage
 .venv-tts/
+.venv-ml/
+ml/emotion/results/*.csv

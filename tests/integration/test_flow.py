@@ -3,6 +3,8 @@
 import pytest
 
 from tests.conftest import TEST_BOOK_SENTENCES
+
+EMOTIONS = {"joy", "sadness", "surprise", "fear", "anger", "neutral"}
 from tests.integration.conftest import jobs, set_voices, synth_jobs, upload, wait_for
 
 
@@ -30,7 +32,8 @@ def test_test_book_reaches_the_reader(lib, pipe, fmt, request):
     for ch in chapters:
         pos = [s["position"] for s in ch["segments"]]
         assert pos == list(range(len(pos)))
-        assert all(s["audio"] is None and s["emotion"] is None for s in ch["segments"])
+        # every sentence has an emotion: from the trained model when data/models has it, else the rules
+        assert all(s["audio"] is None and s["emotion"] in EMOTIONS for s in ch["segments"])
         paras = [s["paragraph"] for s in ch["segments"]]
         assert paras == sorted(paras)
     first = chapters[1]["segments"][0]

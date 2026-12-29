@@ -1,6 +1,6 @@
 # Docs index
 
-Kind: index. State 2026-12-19: 8 docs and the OpenAPI files.
+Kind: index. State 2026-12-30: 9 docs and the OpenAPI files.
 
 | Question | Doc |
 |---|---|
@@ -12,6 +12,7 @@ Kind: index. State 2026-12-19: 8 docs and the OpenAPI files.
 | Exact request and answer schemas of each service (OpenAPI 3.0, made from the code) | [api/](api/): `auth.json`, `library.json`, `pipeline.json`; open in Swagger UI at `/api/<service>/docs` on a running stack |
 | What runs today, what is next, what waits for a decision | [STATUS.md](STATUS.md) |
 | Phases and their order | [PLAN.md](PLAN.md) |
+| How the emotion of a sentence is found: data, the five methods compared, results, the book test set | [emotion.md](emotion.md) (study doc; generated table in `../ml/emotion/results/REPORT.md`) |
 | Which TTS models were measured | [../gpu_bench/results/REPORT.md](../gpu_bench/results/REPORT.md) |
 
 Rules for these docs:

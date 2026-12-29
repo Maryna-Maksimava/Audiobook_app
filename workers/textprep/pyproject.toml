@@ -4,8 +4,11 @@ version = "0.0.0"
 requires-python = ">=3.12"
 dependencies = [
     "ab-common",
+    "numpy>=2",
+    "onnxruntime>=1.20",
     "pypdf>=5.1",
     "razdel>=0.5",
+    "tokenizers>=0.20,<1",
 ]
 
 [tool.uv.sources]

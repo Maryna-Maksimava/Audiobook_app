@@ -1,0 +1,15 @@
+# environment of the emotion classifier study (`make emotion-env` -> .venv-ml); torch from the CUDA 12.8 index
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch
+transformers>=4.57,<5
+accelerate
+scikit-learn
+pandas
+pyarrow
+huggingface_hub
+onnx
+onnxscript
+onnxruntime
+tokenizers>=0.20,<1
+-e ../../libs/common
+-e ../../workers/textprep

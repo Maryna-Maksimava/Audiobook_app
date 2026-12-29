@@ -1,4 +1,4 @@
-"""annotate worker: text analysis. Two job kinds, both rules only in this version (ANNOTATOR).
+"""annotate worker: text analysis. Two job kinds (ANNOTATOR says what labelled a text file).
 
 `analyse`  once per book: raw text -> context.json, what holds for the whole book and every chapter job
            needs. Later (ARCHITECTURE.md section 12): the characters and their traits, found by an LLM,
@@ -10,7 +10,8 @@
 context.json:         {"version": 1, "analyser", "title", "language", "characters": []}
 text/<chapter>.json:  {"version": 1, "chapter", "annotator", "sentences":
                        [{"text", "paragraph", "is_dialogue", "speaker", "emotion"}]}
-speaker and emotion are null here: nothing in this version fills them.
+speaker is null: nothing fills it yet. emotion is one of joy, sadness, surprise, fear, anger, neutral, from
+the trained model when it is installed, else from the rule baseline (emotion.py, docs/emotion.md).
 """
 import io
 import json
@@ -22,8 +23,18 @@ from razdel import sentenize
 from ab_common import log, storage
 from ab_common.worker import Worker
 
+from . import emotion
+
 lg = logging.getLogger("annotate")
-ANNOTATOR = "rules-1"
+ANNOTATOR = "rules-1"            # sentences and dialogue; the emotion model is added to the name
+_emotion = None
+
+
+def classifier():
+    global _emotion
+    if _emotion is None:
+        _emotion = emotion.load()
+    return _emotion
 DASH = ("—", "–", "- ", "― ")          # Russian dialogue: the paragraph starts with a dash
 QUOTE = ("\"", "“", "«", "„")          # English dialogue: the sentence starts with a quote
 SPEAKABLE = re.compile(r"\w")
@@ -62,10 +73,15 @@ def annotate(job: dict) -> dict:
     with store.open(p["raw_key"]) as f:
         chapter = json.load(f)["chapters"][p["chapter"]]
     sents = to_sentences(chapter["paragraphs"], context["language"])
-    body = json.dumps({"version": 1, "chapter": p["chapter"], "annotator": ANNOTATOR, "sentences": sents},
+    model = classifier()
+    if context["language"] == "ru":         # the models are Russian; other languages stay unlabelled
+        for s, label in zip(sents, model([s["text"] for s in sents])):
+            s["emotion"] = label
+    body = json.dumps({"version": 1, "chapter": p["chapter"], "annotator": f"{ANNOTATOR}+emotion:{model.name}",
+                       "sentences": sents},
                       ensure_ascii=False).encode()
     store.put(p["text_key"], io.BytesIO(body))
-    lg.info("book %s chapter %d: %d sentences", job["book_id"], p["chapter"], len(sents))
+    lg.info("book %s chapter %d: %d sentences, emotions by %s", job["book_id"], p["chapter"], len(sents), model.name)
     return {"text_key": p["text_key"], "sentences": len(sents), "context_delta": None}
 
 

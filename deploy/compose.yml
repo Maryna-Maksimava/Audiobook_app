@@ -110,7 +110,11 @@ services:
     environment:
       PIPELINE_URL: http://pipeline:8000
       BLOB_DIR: /data/blobs
-    volumes: ["${BLOB_HOST_DIR:-../data/blobs}:/data/blobs"]
+      # emotion model (ml/emotion, docs/emotion.md): an ONNX folder under data/models/emotion; missing = rules
+      EMOTION_MODEL_DIR: /data/models/emotion/${EMOTION_MODEL:-bert-base-onnx}
+    volumes:
+      - ${BLOB_HOST_DIR:-../data/blobs}:/data/blobs
+      - ../data/models:/data/models:ro
 
   # Test stand-in for the GPU worker (adapter `tone`, ab_tts/adapters.py): only with `--profile tts-test`,
   # which `make test-int` uses for its second phase. The real worker runs on the host (D22, S4b-4).

@@ -6,6 +6,7 @@ import pytest
 
 from ab_common import storage
 from ab_textprep import annotate, extract
+from ab_textprep.emotion_rules import LABELS as EMOTIONS
 from ab_textprep.errors import BadFile, NoTextLayer, NotSupported
 from tests.conftest import TEST_BOOK_SENTENCES
 
@@ -76,6 +77,8 @@ def test_full_text_preparation_of_test_book(store, fmt, request):
         doc = _read(store, text_key)
         assert r["sentences"] == len(doc["sentences"]) and r["context_delta"] is None
         assert doc["chapter"] == n
+        assert all(s["emotion"] in EMOTIONS for s in doc["sentences"])     # rules here: no model in unit tests
+        assert doc["annotator"].startswith(annotate.ANNOTATOR + "+emotion:")
         counts.append(r["sentences"])
     assert counts == TEST_BOOK_SENTENCES
     last = _read(store, "books/b/text/0002.json")["sentences"]

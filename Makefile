@@ -43,6 +43,28 @@ ps:
 	$(DC) ps
 logs:
 	$(DC) logs -f --tail=100
+# Emotion classifier study (ml/emotion, docs/emotion.md): its own environment .venv-ml (CUDA PyTorch, about
+# 5 GB). `make emotion-train` downloads CEDR and the base models once (Hugging Face cache), trains and compares
+# the five methods, exports the BERT models to ONNX for the annotate worker (data/models/emotion) and writes
+# ml/emotion/results/REPORT.md. The zero-shot LLM needs about 8 GB of GPU memory: stop `make tts` first.
+# `make emotion-sheet BOOKS="a.epub b.txt"` makes the sheet for the hand-labelled book test set.
+ML_PY = $(firstword $(wildcard .venv-ml/Scripts/python.exe .venv-ml/bin/python) .venv-ml/bin/python)
+ML_RUN = cd ml/emotion && PYTHONIOENCODING=utf-8 ../../$(ML_PY) -W ignore
+emotion-env:
+	uv venv .venv-ml -p 3.12 --allow-existing
+	cd ml/emotion && uv pip install -p ../../$(ML_PY) --index-strategy unsafe-best-match -r requirements.txt
+emotion-train:
+	$(ML_RUN) run_rules.py
+	$(ML_RUN) run_tfidf.py
+	$(ML_RUN) run_bert.py tiny
+	$(ML_RUN) run_bert.py base
+	$(ML_RUN) export_onnx.py tiny
+	$(ML_RUN) export_onnx.py base
+	$(ML_RUN) run_llm.py
+	$(ML_RUN) report.py
+emotion-sheet:
+	$(ML_RUN) make_sheet.py $(foreach b,$(BOOKS),$(abspath $(b)))
+
 # Tests. Unit: no stack needed. Integration: a separate compose project `abtest` on port 8091 with its
 # own volumes and blob directory, removed afterwards (KEEP=1 leaves it running for a look).
 # Two phases: first without a tts worker (the tests that play the worker themselves, and queue checks),
@@ -82,4 +104,4 @@ cov:
 health:
 	@for s in auth library pipeline; do curl -sS -i localhost:$${GATEWAY_PORT:-8090}/api/$$s/health | grep -iE 'x-request-id|^\{'; echo; done
 
-.PHONY: tts-test tts-test-stop tts-env tts voice-samples test-web e2e openapi up down wipe ps logs health test test-int test-all cov
+.PHONY: tts-test tts-test-stop tts-env tts voice-samples emotion-env emotion-train emotion-sheet test-web e2e openapi up down wipe ps logs health test test-int test-all cov
