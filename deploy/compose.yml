@@ -19,7 +19,8 @@ x-svc: &svc
 
 services:
   gateway:
-    image: nginx:1.29-alpine
+    image: audiobook-gateway       # nginx + the built web app (deploy/Dockerfile.web)
+    build: { context: .., dockerfile: deploy/Dockerfile.web }
     ports: ["${GATEWAY_PORT:-8090}:80"]
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro

@@ -1,6 +1,6 @@
 # Web API: screens → endpoints
 
-Kind: contract (beta, D23). State 2026-12-19: screens drawn in the design session; 4 of the endpoints below exist, the rest are to be written in S5 (auth) and the backend part of S6 (web). Decisions taken here: D27–D29.
+Kind: contract (beta, D23). State 2026-12-29: the `library` endpoints below exist and the web app uses them (`as-built.md` §15); the `auth` endpoints come with S5. Decisions taken here: D27–D29.
 
 This doc says which HTTP calls the web app (`web/`, Vue) makes on each screen and what the answers look like. How the existing endpoints work inside: `as-built.md` §4, §9. Tables behind them: `DB.md` §2, §3.
 

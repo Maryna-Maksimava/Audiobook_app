@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); audio served to the player (S4b-3); S4b-4 (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); audio served to the player (S4b-3); web app (S6-1, S6-2); S4b-4 (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -23,15 +23,15 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 | S4b-2 `tts` worker | `workers/tts`: one AAC file per sentence, voice and emotion hint per sentence, runaway guard; test adapter `tone` in the test stack (`tts-test`); `make test-int` in two phases; 81 unit + 46 integration tests pass (`as-built.md` §13) | `3136466` |
 | S4b-3 audio reaches the player | `library` stores `chunk.ready` / `chunk.failed` in `segment_audio`; progress, chapter durations and `audio` per sentence; `GET /audio/{segment}` → nginx `X-Accel-Redirect` with Range; voice switch keeps old audio; 81 unit + 50 integration tests pass (`as-built.md` §13) | `2d28ed4` |
 | S6-1 position and "voice this first" | `PUT /books/{id}/position` (`library/0008`), `POST /books/{id}/priority` → `segment.wanted` → `pipeline` moves the chunk and the rest of its chapter to the front; 81 unit + 53 integration tests pass (`as-built.md` §14) | `fd29095` |
+| S6-2 web app | `web/` (Vue 3, TypeScript): library, upload, text preview and voices, preparation, player with highlighting, chapter list, sleep timer, voice switch, failed book with delete, about; phone, tablet, desktop layouts; served by the gateway (D30); `make tts-test` for audio without the GPU; checked in a browser at 375/768/1280 px; 10 vitest + 55 integration tests pass (`as-built.md` §15) | — |
 
 ## Next, in order
 
 | Step | Content |
 |---|---|
 | S4b-4 | real Qwen3-TTS 1.7B as a host process (D20, D22); needs the model download (owner) and the voice choice (preset or clone) |
-| C1 | rest: a seed book with audio, for the web app to play without the GPU |
 | S5 | `auth`: guest sign-in, token check at the gateway |
-| S6 | `web`: the Vue app, built from the canvas screens and `web-api.md` (D23) |
+| S6-3 | web: sign-in screen (with S5), `/manifest` removed (D28), browser end-to-end test in CI |
 | S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
 | T2 | coverage of the services measured inside the containers during `make test-int` (NFR-9: 70 %) |
 

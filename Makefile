@@ -8,6 +8,12 @@ deploy/.env:
 up: deploy/.env
 	@mkdir -p data/blobs
 	$(DC) up --build -d --wait
+# test speech worker on the dev stack: voices new books as tones, so the web player can be tried without the
+# GPU (S4b-4). Stop it with `make tts-test-stop`, or every new book gets tones.
+tts-test: deploy/.env
+	$(DC) --profile tts-test up -d --wait tts-test
+tts-test-stop:
+	$(DC) --profile tts-test stop tts-test
 down:
 	$(DC) down
 wipe:
@@ -26,6 +32,9 @@ DCT = GATEWAY_PORT=$(TEST_PORT) BLOB_HOST_DIR=../data/test-blobs docker compose 
 
 test:
 	uv run pytest tests/unit
+# web app: type check + vitest (needs `npm ci` in web/ once)
+test-web:
+	cd web && npm run typecheck && npm test
 test-int: deploy/.env
 	@mkdir -p data/test-blobs
 	$(DCT) up --build -d --wait
@@ -45,4 +54,4 @@ cov:
 health:
 	@for s in auth library pipeline; do curl -sS -i localhost:$${GATEWAY_PORT:-8090}/api/$$s/health | grep -iE 'x-request-id|^\{'; echo; done
 
-.PHONY: openapi up down wipe ps logs health test test-int test-all cov
+.PHONY: tts-test tts-test-stop test-web openapi up down wipe ps logs health test test-int test-all cov

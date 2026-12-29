@@ -1,0 +1,9 @@
+# keep the build context small: nothing here is needed inside an image
+.git
+.venv
+data
+gpu_bench
+docs
+**/__pycache__
+web/node_modules
+web/dist

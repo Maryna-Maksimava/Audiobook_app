@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The worker runs with a test adapter only: the real model is S4b-4. No `tts` worker, no sign-in, no web page.
+Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The worker runs with a test adapter only: the real model is S4b-4. The web app is served by the gateway (§15). No sign-in yet (S5).
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -11,7 +11,7 @@ One section per mechanism, with the names used in the code. Terms (outbox, lease
 
 | Container | Image | Role |
 |---|---|---|
-| `gateway` | nginx 1.29 | the only published port (host `:8090`); forwards `/api/<service>/...` |
+| `gateway` | `audiobook-gateway` (nginx 1.29 + the built web app, `deploy/Dockerfile.web`) | the only published port (host `:8090`); forwards `/api/<service>/...`, sends audio files, serves the web app (§15) |
 | `auth`, `library`, `pipeline` | `audiobook-svc` (one image, built from `deploy/Dockerfile.svc`; the command selects the service) | FastAPI services on port 8000, reachable only inside the `internal` network |
 | `postgres` | PostgreSQL 17 | one database `audiobook`, schemas `auth`, `library`, `pipeline` |
 | `rabbitmq` | RabbitMQ 4 | exchange `audiobook.events` |
@@ -51,6 +51,7 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 | `services/<name>/src/ab_<name>/` | one Python package per service; `main.py` creates the app, other files hold its endpoints |
 | `workers/textprep/src/ab_textprep/` | `extract.py` + `epub.py`, `pdf.py`, `docx.py` (worker `extract`), `annotate.py` (worker `annotate`) |
 | `workers/tts/src/ab_tts/` | `worker.py` (worker `tts`, job kind `synth`), `adapters.py` (speech models behind one interface), `encode.py` (AAC files) |
+| `web/` | the web app (Vue 3, TypeScript, Vite): `src/views/` one file per screen, `src/player/` the player, `src/api.ts` the calls (§15) |
 | `tools/make_test_epub.py`, `make_test_docx.py`, `make_test_pdf.py` | write the small Russian test book (3 chapters, 80 sentences, dialogue) as EPUB, DOCX or PDF; `make_test_pdf.py --indent` uses first-line indents instead of space between paragraphs, `--scan` writes a PDF without text |
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
@@ -383,6 +384,8 @@ What they check:
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `unit/test_tts.py` | `tts` worker: AAC encoding, voice and emotion hint per sentence, runaway rule, one file per sentence, bad sentences fail alone (§13) |
+| `web/src/**/*.test.ts` (vitest, `make test-web`) | web app: status texts and links per book state, Russian plurals, clock; the player's timeline (time ↔ sentence, ready part, skipping failed sentences) (§15) |
+| `integration/test_web.py` | the gateway serves the web app: `index.html` for the app's paths, hashed assets cached, unknown `/api/` paths still 404 (§15) |
 | `integration/test_position.py` | playback position saved and returned; `ETag` rules; priority change after `segment.wanted` (§14) |
 | `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence; progress and chapter answers carry the audio; the file through the gateway with Range, owner check, `/_blobs/` internal; a voice switch keeps old audio before it; a failed sentence is marked (§13) |
 | `integration/test_voices.py` | catalogue and credits; choosing voices queues synthesis; voice switch from a sentence and back; voices set before annotation finished; refused choices (`422`, `409`, `404`) |
@@ -522,4 +525,64 @@ Checked 2026-12-29 (`tests/integration/test_audio.py`, with `tts-test`): all 80 
 **Voice this first.** When the user clicks a sentence without audio, or "озвучить раньше" in the chapter list, the web app calls `POST /books/{id}/priority` with that sentence. `library` checks the sentence is in the caller's book and writes `segment.wanted` (`book_id`, `chapter`, `segment_position`). `pipeline` (`on_segment_wanted` in `jobs.py`) finds the chunk with that sentence and gives its queued `synth` job, and the queued jobs of the following chunks of the same chapter, priorities below every other queued job of the book: `min - 1000 + (idx - wanted idx)`. So they are claimed next, in reading order, and a later click wins over an earlier one. A job already running is left alone; a chapter not annotated yet has no jobs, and nothing changes. Priorities are global, so in a system with several users this also puts the book before other users' books; acceptable for a self-hosted install with one owner.
 
 Checked 2026-12-29 (`tests/integration/test_position.py`): the position is saved and returned in both book answers, changes the book's `ETag` but not the chapter's; a sentence of another book is refused, another user gets 404; with 4 queued jobs at priorities 0, 1000, 1001, 2000, a click in the second chunk of chapter 1 moves that chunk to −1000; a click on the first sentence of chapter 1 then puts both chunks of the chapter first, in order (−2000, −1999).
+
+## 15. Web app (S6)
+
+The web app is in `web/`: Vue 3 with TypeScript, built with Vite. It has one view per screen of the design canvas (`web-api.md` §2) and talks to `library` only, through the gateway. `deploy/Dockerfile.web` builds it (stage 1, Node) and copies the static files into the nginx image of the gateway (stage 2); `make up` builds it like the services. nginx answers every path that is not `/api/…` with `index.html`, so a screen's address (`/books/<id>`) can be reloaded or bookmarked; files under `/assets/` have a content hash in their name and are cached for good, `index.html` is checked on every load. Fonts (Inter, Literata, with Cyrillic) are bundled, so the app makes no request outside the server.
+
+| Screen | Route | File |
+|---|---|---|
+| Library | `/` | `views/LibraryView.vue` |
+| New book: file | `/new` | `views/UploadView.vue` |
+| New book: text preview and voices | `/books/:id/setup` | `views/SetupView.vue` |
+| Preparation | `/books/:id/progress` | `views/ProgressView.vue` |
+| Player (with the chapter list, sleep timer and voice switch sheets) | `/books/:id` | `views/PlayerView.vue`, `components/ChapterList.vue`, `SleepSheet.vue`, `VoiceSheet.vue` |
+| Failed book | `/books/:id/failed` | `views/FailedView.vue` |
+| About | `/about` | `views/AboutView.vue` |
+
+**Who the user is.** Until sign-in exists (S5) the browser makes up a random user id on the first visit, keeps it in `localStorage` (`src/user.ts`) and sends it as `X-User-Id`. The books belong to that id: another browser sees other books, and clearing the site data loses access to them. After S5 the id comes from the token.
+
+**Which screen a book opens.** `src/format.ts` turns the book answer into a state: `failed` → failed screen; no language yet (text not extracted) or no voices (D27) → setup; voices chosen but no audio yet → preparation; otherwise the player. The same function gives the status line on the library card ("Озвучено 64% · можно слушать").
+
+**Polling** (`src/poll.ts`, `web-api.md` §6): the library every 5 s while a book is not finished, setup every 2 s until the chapters are known, preparation and player every 3 s while something has no audio. Polling stops while the tab is hidden. `src/api.ts` keeps the last answer and its `ETag` per address and sends `If-None-Match`, so an unchanged book costs a `304`.
+
+**The player** (`src/player/engine.ts`, `timeline.ts`). Every sentence is its own audio file (§13), so the player plays a list of short files:
+
+1. It opens the book at the saved position (§14), or at the chapter picked in the list.
+2. The audio of the current sentence and the next three is fetched with `fetch()` and played from a blob URL. An `<audio>` element cannot send the `X-User-Id` header (after S5: the token), and fetching ahead removes the pause between sentences.
+3. When a file ends, the next sentence starts; failed sentences are skipped; at the end of a chapter the next chapter is loaded.
+4. A sentence without audio yet: the player shows "готовится", asks for it with `POST /priority` (§14) and starts it as soon as a poll brings its audio.
+5. The chapter's time bar is the sentences' durations one after another; a sentence without audio counts with an estimate from its length (the book's own pace, or 70 ms per character). The light part of the bar is the audio that can play without a gap.
+6. The position is saved on pause, every 10 s while playing and when the page is hidden.
+
+Keys: space = play/pause (anywhere but a text field), ← → = previous / next sentence; the time bar is a slider (← → move 10 s). Speed (0.75–2×) is kept in the browser. The sleep timer (15–60 minutes or to the end of the chapter, optional fade-out in the last minute) runs in the browser. Lock-screen and headset buttons work through the Media Session API.
+
+```mermaid
+sequenceDiagram
+    participant U as user
+    participant P as player (browser)
+    participant G as gateway
+    participant L as library
+    U->>P: open /books/{id}
+    P->>G: GET /api/library/books/{id}, /chapters/{n}
+    G->>L: same
+    L-->>P: book (position), sentences with audio.url
+    U->>P: play
+    P->>G: fetch audio.url (current + 3 ahead)
+    G-->>P: m4a (X-Accel-Redirect, §13)
+    P->>P: play blob, highlight sentence, next on end
+    P->>G: PUT …/position (pause, every 10 s)
+    U->>P: click a sentence without audio
+    P->>G: POST …/priority
+    loop every 3 s
+        P->>G: GET …/chapters/{n} (If-None-Match)
+    end
+    P->>P: audio arrived: play
+```
+
+**Layouts** (NFR-8, thesis item 4): phone below 700 px (bottom sheet for chapters, round upload button), tablet 700–1099 px (two-column book grid, drop zone, wider text), desktop from 1100 px (chapter sidebar in the player, three-column grid). Sheets are native `<dialog>` elements: focus stays inside, Esc closes them.
+
+**Trying it without the GPU.** `make tts-test` starts the test worker on the dev stack: new books are voiced as tones, so the player has real files and timings. `make tts-test-stop` stops it; otherwise every new book gets tones.
+
+Checked 2026-12-29 in a browser on the dev stack with `tts-test`, at 375, 768 and 1280 px: upload of the test EPUB, chapter preview, choice of narrator and dialogue voice, start; playback with the highlight following the sentences, ← →, speed, space; the position saved and the book reopened at it; voice switch from the current sentence; sleep timer; a scanned PDF opens the failed screen, delete removes it. `make test-web`: 10 tests; `tests/integration/test_web.py`.
 

@@ -1,6 +1,6 @@
 # Architecture (draft v0)
 
-Kind: area doc (design). State 2026-12-19: design agreed up to D29; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
+Kind: area doc (design). State 2026-12-19: design agreed up to D30; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
 Related: `DB.md` (logical schema), `PLAN.md` (phases).
 
 ## 1. Honest framing
@@ -272,6 +272,7 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D27 | Synthesis starts only after the user sets the voices: `PUT /books/{id}/voices` → event `book.voices_set` (`book_id`, `profile`, `from_segment`); `pipeline` creates `synth` jobs when it has both the chunks and a profile. The same event is the voice switch (US-11): queued jobs of the old profile from `from_segment` on are cancelled, the rest requeued. Render profile leaves `book.uploaded` (owner, 2026-12-19; `web-api.md` §5) |
 | D28 | The player reads the book in two calls, `GET /books/{id}` (book + chapter summaries) and `GET /books/{id}/chapters/{n}` (one chapter with audio), polled with `ETag` from a counter `book.version`. `/manifest` is removed when the web app uses them (owner, 2026-12-19; `web-api.md` §6) |
 | D29 | The sign-in screen offers a guest button next to Google sign-in (D6) (owner, 2026-12-19) |
+| D30 | The web app is built into the gateway image (`deploy/Dockerfile.web`) and served by nginx; no separate web server. The player fetches each sentence's audio with `fetch()` and plays it from a blob URL, because an `<audio>` element cannot send the user header or token; this also lets it fetch the next sentences ahead (S6, `as-built.md` §15) |
 
 ## 10. Open (not blocking the diagrams)
 

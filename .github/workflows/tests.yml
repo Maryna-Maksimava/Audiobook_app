@@ -1,5 +1,6 @@
-# Tests on every push and pull request (thesis item 9, NFR-10). Two jobs:
+# Tests on every push and pull request (thesis item 9, NFR-10). Three jobs:
 #   unit         no services; pytest tests/unit with line coverage
+#   web          the Vue app: type check and vitest (web/src/**/*.test.ts)
 #   integration  builds the images and starts the whole stack as compose project `abtest`
 #                (make test-int), then pytest tests/integration through the gateway
 # The GPU worker (`tts`) is not part of CI: runners have no GPU.
@@ -29,8 +30,25 @@ jobs:
         run: uv run python tools/export_openapi.py --check
       - run: make cov
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
   integration:
-    needs: unit
+    needs: [unit, web]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
