@@ -21,7 +21,9 @@ services:
   gateway:
     image: nginx:1.29-alpine
     ports: ["${GATEWAY_PORT:-8090}:80"]
-    volumes: ["./nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${BLOB_HOST_DIR:-../data/blobs}:/data/blobs:ro     # audio files, sent after X-Accel-Redirect (D14)
     networks: [edge, internal]
     restart: unless-stopped
 

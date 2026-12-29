@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from ab_common import storage
 
+from .audio import BEST_AUDIO, FAILED_NOW, audio_url
 from .books import NOT_FOUND, IfNoneMatch, UserId, etag, not_modified
 from .schemas import Chapter
 
@@ -64,7 +65,7 @@ async def chapter(request: Request, response: Response, book_id: uuid.UUID, posi
     """The sentences of one chapter with their audio (D28). Poll every 3 s with If-None-Match while some
     sentences have no audio. The ETag is the book's change counter."""
     async with request.app.state.db.connection() as c:
-        book = await (await c.execute("select version from book where id = %s and owner_id = %s",
+        book = await (await c.execute("select version, profile_id from book where id = %s and owner_id = %s",
                                       (book_id, user))).fetchone()
         if not book:
             raise HTTPException(404, "no such book")
@@ -77,17 +78,24 @@ async def chapter(request: Request, response: Response, book_id: uuid.UUID, posi
         if not ch:
             raise HTTPException(404, "no such chapter")
         rows = await (await c.execute(
-            "select id, position, paragraph, content as text, is_dialogue, emotion from segment "
-            "where chapter_id = %s order by position", (ch["id"],))).fetchall()
+            "select s.id, s.position, s.paragraph, s.content as text, s.is_dialogue, s.emotion, "
+            f"       au.profile_id, au.duration_ms, (au.audio_key is null and {FAILED_NOW}) as failed "
+            f"from segment s join book b on b.id = %s {BEST_AUDIO} "
+            "where s.chapter_id = %s order by s.position", (book_id, ch["id"]))).fetchall()
     response.headers["ETag"] = tag
+    segments = []
+    for r in rows:
+        profile, ms = r.pop("profile_id"), r.pop("duration_ms")
+        r["audio"] = {"url": audio_url(request, r["id"], profile), "duration_ms": ms} if profile else None
+        segments.append(r)
     return {"position": ch["position"], "title": ch["title"], "text_ready": ch["text_ready"],
-            "segments": [{**r, "audio": None, "failed": False} for r in rows]}
+            "segments": segments}
 
 
 @router.get("/books/{book_id}/manifest", deprecated=True, responses=NOT_FOUND)
 async def manifest(request: Request, book_id: uuid.UUID, user: UserId):
-    """The whole book in one answer. Replaced by /books/{id} + /books/{id}/chapters/{n} (D28);
-    removed when the web app uses those."""
+    """The whole book in one answer, without audio. Replaced by /books/{id} + /books/{id}/chapters/{n}
+    (D28), which carry the audio; removed when the web app uses those."""
     async with request.app.state.db.connection() as c:
         book = await (await c.execute(
             "select id, title, status, language from book where id = %s and owner_id = %s",

@@ -1,6 +1,6 @@
 from ab_common.app import create_app
 
-from . import books, text, voices
+from . import audio, books, text, voices
 
 DESCRIPTION = """Books of a user: upload, list, status and progress, the text by chapter, delete.
 
@@ -13,12 +13,15 @@ Screens and polling: `docs/web-api.md`. How it works inside: `docs/as-built.md` 
 
 TAGS = [{"name": "books", "description": "upload, list, one book, delete"},
         {"name": "text", "description": "chapters and sentences for the player"},
+        {"name": "audio", "description": "audio of one sentence, sent by the gateway"},
         {"name": "voices", "description": "voice catalogue, the voices of a book (starts synthesis), credits"},
         {"name": "health", "description": "service check"}]
 
-app = create_app("library", routers=[books.router, text.router, voices.router], outbox=True, description=DESCRIPTION,
+app = create_app("library", routers=[books.router, text.router, voices.router, audio.router], outbox=True, description=DESCRIPTION,
                  tags=TAGS, consume={
                      "book.extracted": text.on_book_extracted,
                      "chapter.annotated": text.on_chapter_annotated,
                      "book.failed": text.on_book_failed,
+                     "chunk.ready": audio.on_chunk_ready,
+                     "chunk.failed": audio.on_chunk_failed,
                  })

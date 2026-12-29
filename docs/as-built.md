@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27, §13); nobody takes them yet. No `tts` worker, no sign-in, no web page.
+Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The worker runs with a test adapter only: the real model is S4b-4. No `tts` worker, no sign-in, no web page.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -32,7 +32,7 @@ flowchart LR
     lib -.->|"book.uploaded"| mq{{"rabbitmq"}}
     mq -.->|"book.uploaded"| pipe
     pipe -.->|"book.extracted, chapter.annotated, chunk.ready, ..."| mq
-    mq -.->|"book.extracted, chapter.annotated, book.failed"| lib
+    mq -.->|"book.extracted, chapter.annotated, book.failed, chunk.ready"| lib
     ex["extract"] -->|"claim, heartbeat, complete, fail"| pipe
     an["annotate"] -->|"claim, heartbeat, complete, fail"| pipe
     ex -->|"read source, write raw.json"| vol
@@ -65,6 +65,7 @@ A service is created by `create_app("<name>", routers=[...], outbox=True|False)`
 2. nginx matches `/api/(auth|library|pipeline)/(.*)`, forwards to `http://library:8000/books`, and sets the header `X-Request-Id` to a new random id. A value sent by the client is replaced.
 3. The service copies the id into its log context. Every log line of this request has it in the field `trace`. The response carries the same header.
 4. If the request writes an event, the id is stored in the outbox row and sent as the message header `trace_id` (§5).
+5. Audio: `library` answers `GET /audio/...` with the header `X-Accel-Redirect: /_blobs/<key>`. nginx then serves that file itself from its read-only mount of the storage directory (location `/_blobs/`, `internal`: a client cannot call it directly). Python never reads the audio, and Range requests (seeking) work (D14).
 
 Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 
@@ -79,6 +80,7 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 | `GET /books/{id}` | one book with chapter summaries (D28); 404 also when it belongs to another user |
 | `GET /books/{id}/chapters/{n}` | the sentences of one chapter (D28) |
 | `GET /books/{id}/manifest` | the whole book in one answer; deprecated, kept until the web app uses the two calls above (§9) |
+| `GET /audio/{segment}?p=` | audio of one sentence, sent by the gateway (D14, §13) |
 | `GET /voices?language=` | the voice catalogue (§13) |
 | `GET /credits` | models the audio is made with, licence and attribution (D11) |
 | `PUT /books/{id}/voices` | chooses the voices and starts synthesis, also the voice switch (D27, §13); `202` |
@@ -139,7 +141,7 @@ Event catalogue (grows per step):
 
 Consumer (`events.consume`): each service has one durable queue `<service>.events`, bound to the event names it handles. Per message, in one transaction: insert the message id into `inbox`; if the id was new, run the handler. The ack goes to the broker after the commit. A second delivery of the same message finds the id and is skipped. A handler that raises puts the message back after 1 s; there is no dead-letter queue yet, so a message that always fails loops.
 
-Consumers now: `pipeline` handles `book.uploaded`; `library` handles `book.extracted`, `chapter.annotated` and `book.failed`. Nobody handles `chunk.ready` and `chunk.failed` yet (S4b).
+Consumers now: `pipeline` handles `book.uploaded`, `book.voices_set` and `book.deleted`; `library` handles `book.extracted`, `chapter.annotated`, `book.failed`, `chunk.ready` and `chunk.failed`.
 
 ## 6. File storage
 
@@ -317,7 +319,7 @@ Book status: `uploaded` → `ready` (chapter list known; sentences and audio arr
 
 ### Reading the book: book, chapter, `ETag` (D28)
 
-The player reads a book in two calls: `GET /books/{id}` (the book, `progress` and one summary per chapter: title, first line, sentence count, `text_ready`) and `GET /books/{id}/chapters/{n}` (the sentences of one chapter). Both send an `ETag` header `W/"<book id>.<version>"`. `book.version` (migration `library/0006`) is raised by one in the same transaction as every change the reader sees: `book.extracted`, each `chapter.annotated`, `book.failed` (later also each `chunk.ready`). The web app polls with `If-None-Match`; while nothing changed, `library` answers `304` with no body after one indexed read of `book`. `GET /books` sends an `ETag` made from the ids and versions of all the user's books.
+The player reads a book in two calls: `GET /books/{id}` (the book, `progress` and one summary per chapter: title, first line, sentence count, `text_ready`) and `GET /books/{id}/chapters/{n}` (the sentences of one chapter). Both send an `ETag` header `W/"<book id>.<version>"`. `book.version` (migration `library/0006`) is raised by one in the same transaction as every change the reader sees: `book.extracted`, each `chapter.annotated`, `book.failed`, `book.voices_set`, each `chunk.ready` and `chunk.failed`. The web app polls with `If-None-Match`; while nothing changed, `library` answers `304` with no body after one indexed read of `book`. `GET /books` sends an `ETag` made from the ids and versions of all the user's books.
 
 ```mermaid
 sequenceDiagram
@@ -378,7 +380,7 @@ What they check:
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
 | `unit/test_tts.py` | `tts` worker: AAC encoding, voice and emotion hint per sentence, runaway rule, one file per sentence, bad sentences fail alone (§13) |
-| `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence (§13) |
+| `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence; progress and chapter answers carry the audio; the file through the gateway with Range, owner check, `/_blobs/` internal; a voice switch keeps old audio before it; a failed sentence is marked (§13) |
 | `integration/test_voices.py` | catalogue and credits; choosing voices queues synthesis; voice switch from a sentence and back; voices set before annotation finished; refused choices (`422`, `409`, `404`) |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
 
@@ -478,4 +480,34 @@ The result is `{"segments": [{"position", "audio_key", "duration_ms"}, …]}`, a
 Adapters: `tone` (test) writes a quiet tone as long as the text would take, a different pitch per voice. It runs in the test stack only, so CI and a PC without a GPU can go through the whole path; it claims jobs of the seeded model `qwen3-tts-1.7b` in its place. The real Qwen3-TTS adapter comes with S4b-4.
 
 Checked 2026-12-29: `tests/unit/test_tts.py` (encoding round trip, voice and hint per sentence, runaway rule, one file per sentence, a failing and a runaway sentence fail alone, a chunk with no voiced sentence fails); `tests/integration/test_audio.py` with `tts-test`: the 4 jobs of the test book end `done` after one attempt, with 80 `.m4a` files.
+
+### Audio reaches the player
+
+`library` (`ab_library/audio.py`) consumes `chunk.ready`: for every sentence of the chunk it upserts a `segment_audio` row (`segment`, `profile`, `done`, `audio_key`, `duration_ms`), or `failed` for a sentence the worker could not voice; then it raises `book.version`. `chunk.failed` (the whole chunk failed 3 times) marks all its sentences `failed` in that profile; a file that already exists is kept.
+
+Which audio a sentence plays: the file in the book's current profile; if there is none, the newest file of any profile. So after a voice switch the part before the switch keeps the old voice, and a sentence keeps playing its old audio until the new one exists (D15). `failed` = synthesis failed in the current profile and no file exists. The same rule gives:
+
+- `progress.segments_ready` / `segments_failed` of the book and of each chapter, and the chapter `duration_ms` once every sentence has audio;
+- `audio` = `{url, duration_ms}` per sentence in `GET /books/{id}/chapters/{n}`. The URL carries the profile (`/api/library/audio/<segment>?p=<profile>`): the file behind it never changes, so the answer says `Cache-Control: immutable` and the browser keeps it.
+
+```mermaid
+sequenceDiagram
+    participant T as tts worker
+    participant P as pipeline
+    participant L as library
+    participant W as web app
+    participant N as gateway (nginx)
+    T->>T: one .m4a per sentence into data/blobs
+    T->>P: complete {segments}
+    P-)L: chunk.ready
+    L->>L: segment_audio rows, book.version + 1
+    W->>L: GET /books/{id}/chapters/1 (If-None-Match)
+    L-->>W: 200, audio.url per sentence
+    W->>N: GET /api/library/audio/{segment}?p=… (Range)
+    N->>L: same request
+    L-->>N: X-Accel-Redirect: /_blobs/books/…/0001-00003.m4a
+    N-->>W: 206, bytes of the file
+```
+
+Checked 2026-12-29 (`tests/integration/test_audio.py`, with `tts-test`): all 80 sentences of the test book get audio, chapter durations are the sums of the sentence durations; the audio comes through the gateway as `audio/mp4` with `immutable`, a Range request gives `206`, another user gets 404, `/_blobs/` cannot be called from outside; after a switch to Серена from chapter 1, chapter 2 gets new audio and chapter 0 keeps the old; a sentence the model cannot read is `failed`, the others of its chunk have audio.
 

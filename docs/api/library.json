@@ -414,7 +414,7 @@
           "text"
         ],
         "summary": "Manifest",
-        "description": "The whole book in one answer. Replaced by /books/{id} + /books/{id}/chapters/{n} (D28);\nremoved when the web app uses those.",
+        "description": "The whole book in one answer, without audio. Replaced by /books/{id} + /books/{id}/chapters/{n}\n(D28), which carry the audio; removed when the web app uses those.",
         "operationId": "manifest_books__book_id__manifest_get",
         "deprecated": true,
         "parameters": [
@@ -663,6 +663,79 @@
           },
           "404": {
             "description": "no sample yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/audio/{segment_id}": {
+      "get": {
+        "tags": [
+          "audio"
+        ],
+        "summary": "Audio",
+        "description": "Audio of one sentence. `p` (as in the `audio.url` of the chapter answer) picks the render profile;\nwithout it, the same rule as the chapter answer.",
+        "operationId": "audio_audio__segment_id__get",
+        "parameters": [
+          {
+            "name": "segment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Segment Id"
+            }
+          },
+          {
+            "name": "p",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "P",
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AAC audio of the sentence (sent by the gateway; Range requests work)",
+            "content": {
+              "audio/mp4": {}
+            }
+          },
+          "404": {
+            "description": "no such sentence, not yours, or no audio yet",
             "content": {
               "application/json": {
                 "schema": {
@@ -1410,6 +1483,10 @@
     {
       "name": "text",
       "description": "chapters and sentences for the player"
+    },
+    {
+      "name": "audio",
+      "description": "audio of one sentence, sent by the gateway"
     },
     {
       "name": "voices",

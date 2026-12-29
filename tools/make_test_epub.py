@@ -49,8 +49,10 @@ def xhtml(title: str, body: str) -> str:
             f'<body>{body}</body></html>')
 
 
-def main(out: str) -> None:
-    n = range(1, len(CHAPTERS) + 1)
+def main(out: str, chapters: list | None = None) -> None:
+    """chapters: [(title, [paragraph, ...])]; default the test book."""
+    chapters = chapters or CHAPTERS
+    n = range(1, len(chapters) + 1)
     opf = ('<?xml version="1.0" encoding="utf-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
            'unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
            '<dc:identifier id="id">audiobookapp-test-1</dc:identifier><dc:title>До первого снега</dc:title>'
@@ -59,13 +61,13 @@ def main(out: str) -> None:
            + "".join(f'<item id="c{i}" href="text/ch{i}.xhtml" media-type="application/xhtml+xml"/>' for i in n)
            + '</manifest><spine>' + "".join(f'<itemref idref="c{i}"/>' for i in n) + '</spine></package>')
     nav = xhtml("Содержание", '<nav epub:type="toc"><ol>' + "".join(
-        f'<li><a href="text/ch{i}.xhtml">{t}</a></li>' for i, (t, _) in zip(n, CHAPTERS)) + '</ol></nav>')
+        f'<li><a href="text/ch{i}.xhtml">{t}</a></li>' for i, (t, _) in zip(n, chapters)) + '</ol></nav>')
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         z.writestr("META-INF/container.xml", CONTAINER)
         z.writestr("OEBPS/content.opf", opf)
         z.writestr("OEBPS/nav.xhtml", nav)
-        for i, (t, paras) in zip(n, CHAPTERS):
+        for i, (t, paras) in zip(n, chapters):
             z.writestr(f"OEBPS/text/ch{i}.xhtml",
                        xhtml(t, f"<h1>{t}</h1>" + "".join(f"<p>{p}</p>" for p in paras)))
     print(out)
