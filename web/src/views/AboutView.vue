@@ -1,17 +1,35 @@
 <script setup lang="ts">
 // About (canvas: About): who is signed in, that the voices are synthetic, how the data is kept, credits.
-// Until S5 there is no sign-in: the user is a guest id kept in this browser.
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { api, type Credit } from '../api'
+import { authConfig, googleButton, session, signInGoogle, signOut } from '../auth'
 import Icon from '../components/Icon.vue'
-import { userId } from '../user'
+import Sheet from '../components/Sheet.vue'
 
+const router = useRouter()
 const credits = ref<Credit[]>([])
-const id = userId()
+const guest = computed(() => !session.user?.provider)
+const name = computed(() => session.user?.display_name || (guest.value ? 'Гость' : session.user?.email || 'Вы'))
+const confirmOut = ref(false)
+const googleEl = ref<HTMLElement>()
+const error = ref('')
 
 onMounted(async () => {
   try { credits.value = await api.credits() } catch { /* shown without the model rows */ }
+  // a guest can attach a Google account here and keep the books (same user id)
+  const { google_client_id } = await authConfig()
+  if (guest.value && google_client_id && googleEl.value) {
+    googleButton(googleEl.value, google_client_id, async (t) => {
+      try { await signInGoogle(t) } catch (e) { error.value = (e as Error).message }
+    }).catch(() => {})
+  }
 })
+
+async function out() {
+  await signOut()
+  router.replace('/signin')
+}
 
 const FIXED: Credit[] = [
   { name: 'Inter', role: 'шрифт интерфейса', licence: 'SIL OFL 1.1', attribution: 'Rasmus Andersson' },
@@ -27,16 +45,28 @@ const ROLE: Record<string, string> = { 'speech synthesis': 'синтез реч�
     <h1>О проекте</h1>
   </header>
   <main class="page narrow">
-    <section class="card box">
+    <section v-if="session.user" class="card box">
       <div class="me">
-        <span class="avatar">Г</span>
+        <span class="avatar">{{ name.slice(0, 1).toUpperCase() }}</span>
         <span>
-          <span class="t">Гость</span>
-          <span class="small muted">Книги привязаны к этому браузеру · {{ id.slice(0, 8) }}</span>
+          <span class="t">{{ name }}</span>
+          <span class="small muted">{{ guest ? 'Гостевой вход: книги привязаны к этому браузеру' : session.user?.email }}</span>
         </span>
+        <button class="btn" type="button" @click="guest ? (confirmOut = true) : out()">Выйти</button>
       </div>
-      <p class="small muted">Вход через Google появится позже. Пока не очищайте данные сайта в браузере — иначе книги станут недоступны.</p>
+      <template v-if="guest">
+        <div ref="googleEl" />
+        <p class="small muted">Войдите через Google, чтобы книги не потерялись: они останутся у вас.</p>
+      </template>
+      <p v-if="error" class="small bad">{{ error }}</p>
     </section>
+    <Sheet v-if="confirmOut" title="Выйти из гостевого входа?" @close="confirmOut = false">
+      <p>У гостя нет пароля: после выхода вернуться к этим книгам будет нельзя.</p>
+      <div class="row">
+        <button class="btn" type="button" @click="confirmOut = false">Остаться</button>
+        <button class="btn danger" type="button" @click="out">Выйти</button>
+      </div>
+    </Sheet>
 
     <section class="card box">
       <h2>Голоса</h2>
@@ -73,7 +103,9 @@ const ROLE: Record<string, string> = { 'speech synthesis': 'синтез реч�
 .narrow { max-width: 680px; display: flex; flex-direction: column; gap: 12px; }
 .box { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .me { display: flex; align-items: center; gap: 12px; }
-.me > span:last-child { display: flex; flex-direction: column; }
+.me > span:nth-child(2) { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.bad { color: var(--bad); }
 .avatar { width: 48px; height: 48px; border-radius: 24px; background: var(--line); color: var(--ink-2); font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .t { font-weight: 600; }
 .d { display: block; }

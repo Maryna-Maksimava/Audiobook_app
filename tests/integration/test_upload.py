@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from tests.integration.conftest import api, upload
+from tests.integration.conftest import guest, api, upload
 
 
 def _count(c):
@@ -22,7 +22,7 @@ def test_accepted_upload_is_listed_only_for_its_owner(lib, test_epub):
     assert book["id"] in [b["id"] for b in lib.get("/books").json()]
     assert lib.get(f"/books/{book['id']}").json()["id"] == book["id"]
 
-    with api(uuid.uuid4()) as other:
+    with api(guest()) as other:
         assert book["id"] not in [b["id"] for b in other.get("/books").json()]
         assert other.get(f"/books/{book['id']}").status_code == 404
         assert other.get(f"/books/{book['id']}/chapters/0").status_code == 404
@@ -56,10 +56,10 @@ def test_file_over_100_mb_is_rejected(lib, tmp_path):
     assert _count(lib) == before
 
 
-def test_missing_user_header_is_rejected(test_epub):
+def test_signed_out_is_rejected(test_epub):
     with api(None) as anon:
-        assert upload(anon, test_epub).status_code == 422
-        assert anon.get("/books").status_code == 422
+        assert upload(anon, test_epub).status_code == 401
+        assert anon.get("/books").status_code == 401
 
 
 def test_unknown_book_is_404(lib):

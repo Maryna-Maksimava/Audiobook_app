@@ -74,6 +74,9 @@ services:
     environment:
       DB_DSN: postgresql://auth_app:${AUTH_APP_PASSWORD}@postgres/audiobook
       AMQP_URL: amqp://audiobook:${RABBITMQ_PASSWORD}@rabbitmq/
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in deploy/.env (32+ characters)}
+      AUTH_GOOGLE_CLIENT_ID: ${AUTH_GOOGLE_CLIENT_ID:-}     # empty: Google sign-in is off
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-0}          # 1 behind HTTPS
 
   library:
     <<: *svc

@@ -5,13 +5,12 @@ what `pipeline` did with them.
 """
 import os
 import pathlib
-import uuid
 
 import httpx
 import numpy as np
 import pytest
 
-from tests.integration.conftest import (GATEWAY, MODEL, RYAN, SERENA, annotated, api, set_voices, synth_jobs, upload,
+from tests.integration.conftest import (guest, GATEWAY, MODEL, RYAN, SERENA, annotated, api, set_voices, synth_jobs, upload,
                                         wait_for)
 
 
@@ -106,7 +105,7 @@ def test_refused_choices(lib, book, test_epub, tmp_path):
     annotated(lib, other)
     foreign = lib.get(f"/books/{other}/chapters/0").json()["segments"][0]["id"]
     assert set_voices(lib, book, RYAN, from_segment=foreign).status_code == 422
-    with api(uuid.uuid4()) as stranger:
+    with api(guest()) as stranger:
         assert set_voices(stranger, book).status_code == 404
     broken = tmp_path / "broken.docx"
     broken.write_bytes(b"PK\x03\x04" + b"\0" * 64)

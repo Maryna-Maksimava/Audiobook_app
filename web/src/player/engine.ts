@@ -1,14 +1,13 @@
 // The player: plays a book sentence by sentence (one audio file per sentence, as-built §13).
 //
 // - The audio is fetched with fetch() and played from a blob URL: an <audio> element cannot send the
-//   X-User-Id header (after S5: the token), and fetching ahead removes the gap between sentences.
+//   access token (S5), and fetching ahead removes the gap between sentences.
 // - A sentence without audio yet: the player waits ("готовится"), asks the server to voice it first
 //   (POST /priority) and polls the chapter every 3 s until the audio is there.
 // - A failed sentence is skipped. At the end of a chapter the next one is loaded.
 // - The position is saved on pause, every 10 s while playing and when the page is hidden.
 import { reactive, toRaw } from 'vue'
-import { api, type BookDetail, type Chapter, type Segment } from '../api'
-import { userId } from '../user'
+import { api, audio, type BookDetail, type Chapter, type Segment } from '../api'
 import { durations, elapsed, locate, nextIndex, prevIndex, readyUntil, total } from './timeline'
 
 export const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75]
@@ -135,7 +134,7 @@ export class Player {
   private blob(url: string): Promise<string> {
     let p = this.blobs.get(url)
     if (!p) {
-      p = fetch(url, { headers: { 'X-User-Id': userId() } })
+      p = audio(url)
         .then((r) => {
           if (!r.ok) throw new Error(`audio ${r.status}`)
           return r.blob()

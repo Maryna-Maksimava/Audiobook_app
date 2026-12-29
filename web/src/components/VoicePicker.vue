@@ -3,7 +3,6 @@
 // be chosen (canvas: VoiceSwitch, the English-only voice). Samples play when the server has one (S4b-4).
 import { onBeforeUnmount, ref } from 'vue'
 import type { Voice } from '../api'
-import { userId } from '../user'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ voices: Voice[]; language: string | null; label: string; name: string; allowNone?: string }>()
@@ -24,8 +23,7 @@ async function sample(v: Voice) {
   }
   playing.value = v.id
   try {
-    const r = await fetch(v.sample_url, { headers: { 'X-User-Id': userId() } })
-    audio = new Audio(URL.createObjectURL(await r.blob()))
+    audio = new Audio(v.sample_url)          // samples are public: no token needed
     audio.onended = () => (playing.value = null)
     await audio.play()
   } catch {

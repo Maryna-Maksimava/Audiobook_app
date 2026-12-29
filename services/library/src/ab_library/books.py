@@ -6,7 +6,7 @@ import pathlib
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, UploadFile
 
 from ab_common import events
 from ab_common.storage import Storage, TooLarge
@@ -21,7 +21,15 @@ router = APIRouter(tags=["books"])
 lg = logging.getLogger("library.books")
 
 # Set by the gateway after the token check (S5). Until then the caller sends it.
-UserId = Annotated[uuid.UUID, Header(alias="X-User-Id", description="the calling user (set by the gateway after S5)")]
+def _user(x_user_id: Annotated[uuid.UUID | None, Header(
+        alias="X-User-Id", description="set by the gateway from the access token (S5); a client cannot set it")] = None
+          ) -> uuid.UUID:
+    if x_user_id is None:
+        raise HTTPException(401, "sign in first")
+    return x_user_id
+
+
+UserId = Annotated[uuid.UUID, Depends(_user)]
 IfNoneMatch = Annotated[str | None, Header(alias="If-None-Match", description="ETag of the copy the client has")]
 NOT_FOUND = {404: {"model": Error, "description": "no such book, or it belongs to another user"}}
 

@@ -5,18 +5,17 @@ queued and the test can claim them. Claim takes the first queued job by priority
 keeps its place, so the next claim returns it again.
 """
 import time
-import uuid
 
 import pytest
 
-from tests.integration.conftest import MODEL, annotated, jobs, set_voices, upload, wait_for
+from tests.integration.conftest import guest, MODEL, annotated, jobs, set_voices, upload, wait_for
 
 
 @pytest.fixture(scope="module")
 def synth_book(test_epub_module):
     """A book whose text is annotated and whose voices are set, so its synth jobs are queued."""
     from tests.integration.conftest import api
-    with api(uuid.uuid4()) as lib, api(service="pipeline") as pipe:
+    with api(guest()) as lib, api(service="pipeline") as pipe:
         book = upload(lib, test_epub_module).json()
         annotated(lib, book["id"])
         assert set_voices(lib, book["id"]).status_code == 202

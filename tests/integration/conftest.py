@@ -29,14 +29,25 @@ def _stack_up():
         pytest.skip(f"stack at {GATEWAY} not healthy: {r.status_code}")
 
 
-def api(user: uuid.UUID | None = None, service: str = "library") -> httpx.Client:
-    headers = {"X-User-Id": str(user)} if user else {}
-    return httpx.Client(base_url=f"{GATEWAY}/api/{service}", headers=headers, timeout=30)
+def guest() -> str:
+    """Access token of a new guest user (POST /api/auth/guest, S5)."""
+    r = httpx.post(f"{GATEWAY}/api/auth/guest", timeout=30)
+    r.raise_for_status()
+    return r.json()["access_token"]
+
+
+def bearer(token: str | None) -> dict:
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def api(user: str | None = None, service: str = "library") -> httpx.Client:
+    """Client for one service through the gateway; `user` = an access token (guest()), None = signed out."""
+    return httpx.Client(base_url=f"{GATEWAY}/api/{service}", headers=bearer(user), timeout=30)
 
 
 @pytest.fixture
-def user() -> uuid.UUID:
-    return uuid.uuid4()
+def user() -> str:
+    return guest()
 
 
 @pytest.fixture

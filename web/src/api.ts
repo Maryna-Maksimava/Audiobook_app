@@ -1,5 +1,5 @@
 // Calls to the backend through the gateway (docs/web-api.md). Only `auth` and `library` are called.
-import { userId } from './user'
+import { authHeaders, refresh } from './auth'
 
 export type Emotion = 'neutral' | 'joy' | 'sadness' | 'surprise' | 'fear' | 'anger'
 
@@ -85,9 +85,20 @@ export class ApiError extends Error {
 
 const BASE = '/api/library'
 
-function headers(extra: Record<string, string> = {}): Record<string, string> {
-  // until S5 the caller says who it is; after S5 the gateway sets X-User-Id from the token
-  return { 'X-User-Id': userId(), ...extra }
+// Called when the server no longer accepts the session (main.ts sends the user to the sign-in screen).
+let signedOut: () => void = () => {}
+export function onSignedOut(fn: () => void): void {
+  signedOut = fn
+}
+
+/** fetch with the access token; on 401 the token is renewed once and the request repeated (S5). */
+async function call(url: string, init: RequestInit = {}, extra: Record<string, string> = {}): Promise<Response> {
+  let r = await fetch(url, { ...init, headers: await authHeaders(extra) })
+  if (r.status === 401) {
+    if (await refresh()) r = await fetch(url, { ...init, headers: await authHeaders(extra) })
+    if (r.status === 401) signedOut()
+  }
+  return r
 }
 
 async function fail(r: Response): Promise<never> {
@@ -104,7 +115,7 @@ const cache = new Map<string, { tag: string; body: unknown }>()
 
 export async function get<T>(path: string): Promise<T> {
   const hit = cache.get(path)
-  const r = await fetch(BASE + path, { headers: headers(hit ? { 'If-None-Match': hit.tag } : {}) })
+  const r = await call(BASE + path, {}, hit ? { 'If-None-Match': hit.tag } : {})
   if (r.status === 304 && hit) return hit.body as T
   if (!r.ok) return fail(r)
   const body = (await r.json()) as T
@@ -114,15 +125,14 @@ export async function get<T>(path: string): Promise<T> {
 }
 
 async function send(method: string, path: string, body?: unknown, keepalive = false): Promise<Response> {
-  const r = await fetch(BASE + path, {
-    method,
-    keepalive,
-    headers: headers(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  const r = await call(BASE + path, { method, keepalive, body: body === undefined ? undefined : JSON.stringify(body) },
+    body === undefined ? {} : { 'Content-Type': 'application/json' })
   if (!r.ok) return fail(r)
   return r
 }
+
+/** An audio file of a sentence, with the token (an <audio src> could not send it). */
+export const audio = (url: string) => call(url)
 
 export const api = {
   books: () => get<Book[]>('/books'),
@@ -142,11 +152,12 @@ export const api = {
 }
 
 /** Upload with progress (fetch has no upload progress). Resolves with the new book. */
-export function upload(file: File, onProgress: (fraction: number) => void): Promise<Book> {
+export async function upload(file: File, onProgress: (fraction: number) => void): Promise<Book> {
+  const auth = await authHeaders()
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest()
     x.open('POST', BASE + '/books')
-    x.setRequestHeader('X-User-Id', userId())
+    for (const [k, v] of Object.entries(auth)) x.setRequestHeader(k, v)
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total)
     x.onload = () => {
       if (x.status === 201) return resolve(JSON.parse(x.responseText) as Book)

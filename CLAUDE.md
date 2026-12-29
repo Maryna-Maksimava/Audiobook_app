@@ -21,6 +21,7 @@ Self-hosted app: upload PDF / EPUB / DOCX → server pipeline → multi-voice, e
 - Tests: `make test` (unit, nothing running), `make test-web` (vitest + type check), `make test-int` (own compose project `abtest` on :8091, removed after; `KEEP=1` keeps it; ends with the browser test `make e2e`, needs `cd web && npm ci && npx playwright install chromium` once), `make cov`, `make openapi` (rewrite `docs/api/*.json` after an API change; CI fails if stale). CI: `.github/workflows/tests.yml`.
 - Files: `data/blobs/` on the host (not in Git), shared by `library` and the workers.
 - Gateway on `:8090` (`GATEWAY_PORT` in `deploy/.env`); host ports 8080 and 5432 are taken on the dev PC.
+- Sign-in: `deploy/.env` needs `AUTH_JWT_SECRET` (32+ characters); Google sign-in stays off until `AUTH_GOOGLE_CLIENT_ID` is set there. Tests sign in as guests (`tests/integration/conftest.py`, `guest()`).
 
 ## Working rules
 - Commit eagerly, without asking: one commit per working step, after it was run. Git identity is repo-local (Maryna).

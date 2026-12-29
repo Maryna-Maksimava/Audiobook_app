@@ -7,6 +7,13 @@ import '@fontsource/literata/400.css'
 import '@fontsource/literata/600.css'
 import './styles.css'
 import App from './App.vue'
+import { onSignedOut } from './api'
 import { router } from './router'
+
+// the server refused the session (it ended, or was closed elsewhere): back to sign-in, then to this screen
+onSignedOut(() => {
+  const here = router.currentRoute.value
+  if (here.path !== '/signin') router.replace({ path: '/signin', query: { next: here.fullPath } })
+})
 
 createApp(App).use(router).mount('#app')

@@ -1,11 +1,10 @@
 """Read side for the player (D28, web-api.md §4, §6): book with chapter summaries, one chapter per
 request, ETag + If-None-Match -> 304."""
-import uuid
 
 import pytest
 
 from tests.conftest import TEST_BOOK_SENTENCES
-from tests.integration.conftest import api, upload, wait_for
+from tests.integration.conftest import guest, api, upload, wait_for
 
 
 @pytest.fixture
@@ -62,7 +61,7 @@ def test_one_chapter(lib, annotated):
     tag = r.headers["ETag"]
     assert lib.get(f"/books/{book_id}/chapters/1", headers={"If-None-Match": tag}).status_code == 304
     assert lib.get(f"/books/{book_id}/chapters/7").status_code == 404
-    with api(uuid.uuid4()) as other:
+    with api(guest()) as other:
         assert other.get(f"/books/{book_id}/chapters/1").status_code == 404
 
 

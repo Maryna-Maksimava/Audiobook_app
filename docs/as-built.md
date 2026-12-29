@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The real worker runs Qwen3-TTS 1.7B on the GPU of the dev PC as a host process (`make tts`, §13); CI and the test stack use the test adapter `tone`. The web app is served by the gateway (§15). No sign-in yet (S5).
+Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27); the `tts` worker voices each sentence into an AAC file and the player answers carry the audio, sent by the gateway (§13). The real worker runs Qwen3-TTS 1.7B on the GPU of the dev PC as a host process (`make tts`, §13); CI and the test stack use the test adapter `tone`. The web app is served by the gateway (§15). Sign-in as a guest; the gateway takes the user from a signed token (§16); Google sign-in is built but off until a client id is set.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -64,7 +64,7 @@ A service is created by `create_app("<name>", routers=[...], outbox=True|False)`
 ## 3. Path of a request
 
 1. The client calls `http://<host>:8090/api/library/books`.
-2. nginx matches `/api/(auth|library|pipeline)/(.*)`, forwards to `http://library:8000/books`, and sets the header `X-Request-Id` to a new random id. A value sent by the client is replaced.
+2. nginx matches `/api/library/(.*)`, first asks `auth` whether the access token is valid (`auth_request`, §16), then forwards to `http://library:8000/books` with `X-User-Id` taken from the token and the header `X-Request-Id` set to a new random id. Values of both sent by the client are replaced. `/api/auth/*` and `/api/pipeline/*` are forwarded without the token check.
 3. The service copies the id into its log context. Every log line of this request has it in the field `trace`. The response carries the same header.
 4. If the request writes an event, the id is stored in the outbox row and sent as the message header `trace_id` (§5).
 5. Audio: `library` answers `GET /audio/...` with the header `X-Accel-Redirect: /_blobs/<key>`. nginx then serves that file itself from its read-only mount of the storage directory (location `/_blobs/`, `internal`: a client cannot call it directly). Python never reads the audio, and Range requests (seeking) work (D14).
@@ -91,7 +91,7 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 
 The answer shapes are Pydantic models in `ab_library/schemas.py`, the same as `web-api.md` §4. Fields that need parts not written yet are there with an empty value: `voices` and `position` are `null`, the audio counts are 0, `audio` is `null`.
 
-The calling user is the header `X-User-Id` (a UUID). Until the sign-in step (S5) the client sends it itself and nobody verifies it.
+The calling user is the header `X-User-Id` (a UUID). Only the gateway sets it, from the access token (§16); a call without a token gets 401 from every endpoint that needs a user.
 
 Checks, in order: extension is `pdf`, `epub` or `docx` (else 415); the first bytes match the type, `%PDF-` or the ZIP signature (else 415); size ≤ 100 MB (else 413). On any failure nothing stays on disk and no row is written.
 
@@ -169,7 +169,7 @@ Tables now:
 
 | Schema | Tables |
 |---|---|
-| `auth` | `outbox` |
+| `auth` | `role`, `app_user`, `provider`, `identity`, `session`, view `v_user_masked`, `outbox` |
 | `library` | `book`, `chapter`, `segment`, `tts_model`, `voice_class`, `voice`, `voice_language`, `render_profile`, `segment_audio`, `playback_position`, `outbox`, `inbox` |
 | `pipeline` | `chunk`, `job`, `job_attempt`, `book_voice`, `outbox`, `inbox`; functions `claim_job`, `requeue_expired` |
 
@@ -377,6 +377,7 @@ What they check:
 | `unit/test_tts.py` | `tts` worker: AAC encoding, voice and emotion hint per sentence, runaway rule, one file per sentence, bad sentences fail alone (§13) |
 | `web/src/**/*.test.ts` (vitest, `make test-web`) | web app: status texts and links per book state, Russian plurals, clock; the player's timeline (time ↔ sentence, ready part, skipping failed sentences) (§15) |
 | `web/e2e/flow.spec.ts` (Playwright, Chromium; `make e2e`, last step of `make test-int`) | the web app in a real browser at 1280 and 375 px, against the test stack with `tts-test`: upload → text preview → voice → play; the highlight moves on by itself, → and space work, the position is saved on pause and a reload opens the same sentence, the library offers to continue; a scanned PDF → failed screen → delete (§15) |
+| `unit/test_auth_tokens.py`, `integration/test_auth.py` | access and refresh tokens, Google ID token check; guest sign-in, rotation, sign-out, the gateway taking the user from the token only (§16) |
 | `integration/test_web.py` | the gateway serves the web app: `index.html` for the app's paths, hashed assets cached, unknown `/api/` paths still 404 (§15) |
 | `integration/test_position.py` | playback position saved and returned; `ETag` rules; priority change after `segment.wanted` (§14) |
 | `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence; progress and chapter answers carry the audio; the file through the gateway with Range, owner check, `/_blobs/` internal; a voice switch keeps old audio before it; a failed sentence is marked (§13) |
@@ -404,13 +405,14 @@ Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, 
 | `ARCHITECTURE.md` | Now | Until |
 |---|---|---|
 | HTTPS at the gateway | HTTP | hardening phase |
-| gateway checks the token and sets `X-User-Id` | the client sends `X-User-Id` | S5 |
+| Google sign-in | built (`POST /google`), off until `AUTH_GOOGLE_CLIENT_ID` is set in `deploy/.env` | owner creates the OAuth client |
+| refresh cookie only over HTTPS (`Secure`) | sent over plain HTTP; `AUTH_COOKIE_SECURE=1` turns it on | hardening phase (HTTPS) |
 | rate limit at the gateway | none | hardening phase |
 | object storage with an S3 API, workers use presigned URLs | host directory behind `ab_common.storage`, shared by services and workers | D19, D21, no date |
 | book title | file name; the title inside the EPUB is in `book.extracted` but not used | no date |
 | chapter heading | also stored as the first sentence of the chapter (it will be read aloud) | decide with the player |
 | emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
-| workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |
+| workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted (the gateway does not check tokens there) | hardening phase |
 
 ## 12. API documentation (OpenAPI 3.0)
 
@@ -559,7 +561,7 @@ The web app is in `web/`: Vue 3 with TypeScript, built with Vite. It has one vie
 | Failed book | `/books/:id/failed` | `views/FailedView.vue` |
 | About | `/about` | `views/AboutView.vue` |
 
-**Who the user is.** Until sign-in exists (S5) the browser makes up a random user id on the first visit, keeps it in `localStorage` (`src/user.ts`) and sends it as `X-User-Id`. The books belong to that id: another browser sees other books, and clearing the site data loses access to them. After S5 the id comes from the token.
+**Who the user is.** Every screen except sign-in and About needs a session (`src/router.ts`). The access token is kept in memory (`src/auth.ts`) and sent as `Authorization: Bearer`; after a reload the refresh cookie brings a new one. On a 401 the app renews the token once and repeats the request; if that fails too, it opens the sign-in screen and comes back afterwards (§16).
 
 **Which screen a book opens.** `src/format.ts` turns the book answer into a state: `failed` → failed screen; no language yet (text not extracted) or no voices (D27) → setup; voices chosen but no audio yet → preparation; otherwise the player. The same function gives the status line on the library card ("Озвучено 64% · можно слушать").
 
@@ -568,7 +570,7 @@ The web app is in `web/`: Vue 3 with TypeScript, built with Vite. It has one vie
 **The player** (`src/player/engine.ts`, `timeline.ts`). Every sentence is its own audio file (§13), so the player plays a list of short files:
 
 1. It opens the book at the saved position (§14), or at the chapter picked in the list.
-2. The audio of the current sentence and the next three is fetched with `fetch()` and played from a blob URL. An `<audio>` element cannot send the `X-User-Id` header (after S5: the token), and fetching ahead removes the pause between sentences.
+2. The audio of the current sentence and the next three is fetched with `fetch()` and played from a blob URL. An `<audio>` element cannot send the access token, and fetching ahead removes the pause between sentences.
 3. When a file ends, the next sentence starts; failed sentences are skipped; at the end of a chapter the next chapter is loaded.
 4. A sentence without audio yet: the player shows "готовится", asks for it with `POST /priority` (§14) and starts it as soon as a poll brings its audio.
 5. The chapter's time bar is the sentences' durations one after another; a sentence without audio counts with an estimate from its length (the book's own pace, or 70 ms per character). The light part of the bar is the audio that can play without a gap.
@@ -604,4 +606,47 @@ sequenceDiagram
 **Real speech.** `make tts` runs the real worker on the PC with the GPU (§13). **Trying it without the GPU.** `make tts-test` starts the test worker on the dev stack: new books are voiced as tones, so the player has real files and timings. `make tts-test-stop` stops it; otherwise every new book gets tones. Run only one of the two: both claim the same jobs.
 
 Checked 2026-12-29 in a browser on the dev stack with `tts-test`, at 375, 768 and 1280 px: upload of the test EPUB, chapter preview, choice of narrator and dialogue voice, start; playback with the highlight following the sentences, ← →, speed, space; the position saved and the book reopened at it; voice switch from the current sentence; sleep timer; a scanned PDF opens the failed screen, delete removes it. `make test-web`: 10 tests; `tests/integration/test_web.py`; the same path runs automatically as the browser test `web/e2e/flow.spec.ts` (§10).
+
+## 16. Sign-in (S5)
+
+`auth` signs users in and the gateway checks every call to `library` against it. The browser never says who it is; it shows a token that `auth` signed.
+
+**Tables** (`auth/0002`, `DB.md` §2): `app_user` (`user` is reserved in SQL), `identity` (a Google account of a user; a guest has none), `session` (one per signed-in browser), reference tables `role` and `provider`, and the view `v_user_masked` for support (`a***@gmail.com`).
+
+**Two tokens** (`services/auth/src/ab_auth/tokens.py`, D32):
+
+- The **access token** is a JWT signed with HS256 and the secret `AUTH_JWT_SECRET` from `deploy/.env`. It holds the user id, whether the user is a guest, and an expiry 15 minutes ahead. The web app keeps it in memory only and sends it as `Authorization: Bearer`.
+- The **refresh token** is `<session id>.<secret>` in a cookie `ab_refresh`: HttpOnly (scripts cannot read it), `SameSite=Strict`, sent only to `/api/auth`, valid 30 days. The database keeps a SHA-256 of the secret. Every refresh gives the cookie a new secret (rotation); if an old secret comes back, someone has a copy of the cookie, and the session is closed for both.
+
+**Endpoints** (`routes.py`, `docs/web-api.md` §3): `POST /guest` (new user, no identity), `POST /google` (checks Google's ID token, `google.py`; a guest who signs in with Google keeps the user id and the books), `POST /refresh`, `POST /logout`, `GET /me`, `GET /config` (whether Google sign-in is on), and `GET /verify` for the gateway.
+
+**The check at the gateway** (`deploy/nginx/nginx.conf`):
+
+```mermaid
+sequenceDiagram
+    participant B as browser
+    participant G as gateway (nginx)
+    participant A as auth
+    participant L as library
+    B->>A: POST /api/auth/guest
+    A-->>B: access token (JSON) + refresh cookie
+    B->>G: GET /api/library/books, Authorization: Bearer …
+    G->>A: GET /verify (subrequest, same headers, no body)
+    A-->>G: 204, X-User-Id: <user>
+    G->>L: GET /books, X-User-Id: <user> (the client's own value replaced)
+    L-->>B: the user's books
+    Note over B,G: 15 min later the token has expired
+    B->>G: GET /api/library/books (old token)
+    G->>A: GET /verify
+    A-->>G: 401
+    G-->>B: 401
+    B->>A: POST /api/auth/refresh (cookie)
+    A-->>B: new access token + cookie with a new secret
+```
+
+`/verify` checks only the signature and the expiry, with no database, so the check is cheap. A request with no token at all passes with no `X-User-Id`: public calls (voices, credits, docs) work, and the others answer 401 in `library` (`books.py`, `_user`). nginx drops a header whose value is empty, so a client cannot slip its own `X-User-Id` through.
+
+**Web app.** `src/views/SignInView.vue` is the sign-in screen of the canvas: the Google button (drawn by Google Identity Services, only when `/config` gives a client id) and "Попробовать без входа". About shows who is signed in and has "Выйти"; a guest is warned first that there is no way back to the books after signing out.
+
+Checked 2026-12-29: `tests/unit/test_auth_tokens.py` (token round trip, expiry, wrong secret, other algorithm, refresh token format and hash, Google ID token check with a local RSA key: audience, issuer, expiry, signature); `tests/integration/test_auth.py` (guest sign-in and cookie flags, refresh rotation, a replayed old cookie closes the session, sign-out, a spoofed `X-User-Id` without a token gets 401, another user's token plus the owner's id gets 404, broken tokens get 401, public calls need no token, Google off without a client id); all other integration tests sign in as guests; the browser test signs in as a guest and signs out. The integration test found that the closing of a replayed session was rolled back together with the 401; fixed by answering after the commit.
 

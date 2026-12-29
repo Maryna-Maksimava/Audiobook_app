@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); audio served to the player (S4b-3); web app with a browser test (S6-1 to S6-3); real voices: Qwen3-TTS 1.7B on the GPU as a host process (S4b-4); S5 (sign-in) is next.
+Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); audio served to the player (S4b-3); web app with a browser test (S6-1 to S6-3); real voices: Qwen3-TTS 1.7B on the GPU as a host process (S4b-4); sign-in as a guest with tokens checked at the gateway, Google built but off (S5); the emotion classifier is next.
 
 ## Ran
 
@@ -26,25 +26,26 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 | S6-2 web app | `web/` (Vue 3, TypeScript): library, upload, text preview and voices, preparation, player with highlighting, chapter list, sleep timer, voice switch, failed book with delete, about; phone, tablet, desktop layouts; served by the gateway (D30); `make tts-test` for audio without the GPU; checked in a browser at 375/768/1280 px; 10 vitest + 55 integration tests pass (`as-built.md` §15) | `6576714` |
 | S6-3 browser test, `/manifest` removed | `web/e2e/flow.spec.ts` (Playwright, Chromium, 1280 and 375 px) runs the whole path in a real browser as the last step of `make test-int` and in CI; `/manifest` removed (D28), its tests moved to the chapter calls; 81 unit + 55 integration + 4 browser tests pass (`as-built.md` §10, §15) | `2de96ad` |
 | S4b-4 real voices (D31) | adapter `qwen3` (Qwen3-TTS 1.7B CustomVoice, `faster-qwen3-tts`, preset voices Райан and Серена, chosen by the owner); `make tts-env`, `make tts`, `make voice-samples`; samples served by `library` once their file exists (`library/0009`). On the RTX 3060: the test book's 80 sentences all voiced, 310 s of speech in 202 s, VRAM 5.0 GB; played in the web player. 82 unit + 56 integration + 4 browser tests pass (`as-built.md` §13) | `e69d8cc` |
+| S5 sign-in (D32), S6-4 sign-in screen | `auth/0002` (users, identities, sessions); guest and Google sign-in, refresh with rotation, sign-out; JWT access token checked by the gateway (`auth_request`), which sets `X-User-Id`; web sign-in screen, session in memory + HttpOnly refresh cookie, sign-out on About. Google sign-in off until a client id is set. 88 unit + 63 integration + 6 browser tests pass (`as-built.md` §16) | — |
 
 ## Next, in order
 
 | Step | Content |
 |---|---|
-| S5 | `auth`: guest sign-in, token check at the gateway |
-| S6-4 | web: sign-in screen (with S5) |
+| ML-1 | emotion classifier (thesis item 6): CEDR data, rule baseline, trained models, zero-shot LLM, macro-F1; then plug it into `annotate`. Needs the owner for the hand-labelled test set and the CEDR licence check |
 | S7 | end-to-end script, worker-kill test (add to `tests/integration/`) |
 | T2 | coverage of the services measured inside the containers during `make test-int` (NFR-9: 70 %) |
 
 ## Waits for the owner
 
-Nothing.
+- Optional: a Google OAuth client id (Google Cloud console, type "Web application", origin `http://localhost:8090`) in `deploy/.env` as `AUTH_GOOGLE_CLIENT_ID` turns Google sign-in on. Without it the app offers guest sign-in only.
+- For ML-1: the CEDR licence check, and about 200–300 sentences labelled by hand for the test set (a sheet will be prepared).
 
 Answered 2026-12-29: the preset voices for Russian (D31). The model may be downloaded if 20 GB is enough (it was already on the PC; GPU environment set up). Answered 2026-12-19: D27–D29 (API proposals of the design session).
 
 ## Hazards
 
-- `X-User-Id` comes from the client until S5: any caller can read any user's book list, and any caller can claim jobs. Do not expose port 8090 outside the PC.
+- `/api/pipeline/*` takes no token: any caller who reaches the port can claim jobs and read job payloads. Plain HTTP: tokens and the refresh cookie travel unencrypted. Do not expose port 8090 outside the PC until the hardening phase (HTTPS, worker token).
 - No TLS.
 - TTS listening ranking not done (`gpu_bench/results/ratings.csv` has the header only). Model weights were deleted after the bench; `gpu_bench/bench.py fetch <model>` downloads them again.
 - A change of `deploy/postgres/init.sh` takes effect only after `make wipe` (drops all data, also `data/blobs`).

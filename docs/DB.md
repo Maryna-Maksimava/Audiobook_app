@@ -62,6 +62,7 @@ erDiagram
 ```
 
 - Guest = `USER` with no `IDENTITY` row. No separate flag (it would be derivable).
+- In the migration (`auth/0002`) `USER` is the table `app_user`, because `user` is a reserved word in SQL; `SESSION` also has `created_at` and `refreshed_at`.
 - Unique: `IDENTITY(provider_id, subject)`.
 - Masking: view `v_user_masked` (`a***@gmail.com`), granted to `support_ro`.
 

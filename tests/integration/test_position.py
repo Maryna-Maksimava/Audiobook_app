@@ -2,7 +2,7 @@
 so the synth jobs stay queued and their priorities can be read."""
 import uuid
 
-from tests.integration.conftest import annotated, api, set_voices, synth_jobs, upload, wait_for
+from tests.integration.conftest import guest, annotated, api, set_voices, synth_jobs, upload, wait_for
 
 
 def test_position_is_saved_and_returned(lib, test_epub):
@@ -30,7 +30,7 @@ def test_position_must_be_in_the_book(lib, test_epub):
     assert lib.put(f"/books/{book_id}/position", json={"segment_id": str(uuid.uuid4())}).status_code == 422
     assert lib.put(f"/books/{book_id}/position", json={"segment_id": str(uuid.uuid4()), "offset_ms": -1}).status_code == 422
     seg = lib.get(f"/books/{book_id}/chapters/0").json()["segments"][0]["id"]
-    with api(uuid.uuid4()) as other:
+    with api(guest()) as other:
         assert other.put(f"/books/{book_id}/position", json={"segment_id": seg}).status_code == 404
         assert other.post(f"/books/{book_id}/priority", json={"segment_id": seg}).status_code == 404
 

@@ -1,13 +1,23 @@
 // The main path through the web app, in a real browser (Chromium), against the test stack with the test
 // speech worker: upload → text preview → voices → player plays and follows the text → position kept;
-// a scanned PDF → failed screen → delete. Each test starts with an empty browser, so a new guest.
-import { expect, test } from '@playwright/test'
+// a scanned PDF → failed screen → delete; sign-in as a guest and sign-out (S5). Each test starts with an
+// empty browser: no session, so the app first shows the sign-in screen.
+import { expect, test, type Page } from '@playwright/test'
 
 const BOOK = process.env.E2E_BOOK ?? '../data/e2e/test.epub'
 const SCAN = process.env.E2E_SCAN ?? '../data/e2e/scan.pdf'
 
+/** Open `path`; the app sends a new browser to sign-in first and comes back after "try without signing in". */
+async function asGuest(page: Page, path: string) {
+  await page.goto(path)
+  await expect(page).toHaveURL(/\/signin/)
+  await expect(page.getByRole('heading', { name: 'Ваши книги — вслух' })).toBeVisible()
+  await page.getByRole('button', { name: 'Попробовать без входа' }).click()
+  await expect(page).toHaveURL(new RegExp(path.replace('/', '\\/') + '$'))
+}
+
 test('upload, choose a voice, listen, come back to the same sentence', async ({ page }) => {
-  await page.goto('/')
+  await asGuest(page, '/')
   await expect(page.getByText('Здесь появятся ваши книги')).toBeVisible()
 
   await page.goto('/new')
@@ -38,7 +48,7 @@ test('upload, choose a voice, listen, come back to the same sentence', async ({ 
   await expect(page.getByRole('button', { name: 'Слушать' })).toBeVisible()
   const stopped = await current.textContent()
   expect((await saved).status()).toBe(204)
-  await page.reload()
+  await page.reload()                     // the access token was in memory: the refresh cookie brings it back
   await expect(current).toHaveText(stopped!)
   await page.goto('/')
   await expect(page.getByRole('link', { name: /Продолжить/ })).toBeVisible()
@@ -46,7 +56,7 @@ test('upload, choose a voice, listen, come back to the same sentence', async ({ 
 })
 
 test('a scanned PDF explains why and can be deleted', async ({ page }) => {
-  await page.goto('/new')
+  await asGuest(page, '/new')
   await page.locator('input[type=file]').setInputFiles(SCAN)
   await expect(page).toHaveURL(/\/failed$/)
   await expect(page.getByRole('heading', { name: 'В PDF нет текста' })).toBeVisible()
@@ -54,4 +64,15 @@ test('a scanned PDF explains why and can be deleted', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByText('Здесь появятся ваши книги')).toBeVisible()
+})
+
+test('a guest who signs out is warned and lands on sign-in', async ({ page }) => {
+  await asGuest(page, '/')
+  await page.goto('/about')
+  await expect(page.getByText('Гость', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+  await expect(page).toHaveURL(/\/signin$/)
+  await page.goto('/')                    // no session any more: back to sign-in
+  await expect(page).toHaveURL(/\/signin/)
 })

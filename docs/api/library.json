@@ -56,14 +56,15 @@
           {
             "name": "X-User-Id",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
               "type": "string",
               "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
+              "nullable": true
             },
-            "description": "the calling user (set by the gateway after S5)"
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "requestBody": {
@@ -128,18 +129,6 @@
         "operationId": "list_books_books_get",
         "parameters": [
           {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
-            },
-            "description": "the calling user (set by the gateway after S5)"
-          },
-          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -150,6 +139,19 @@
               "nullable": true
             },
             "description": "ETag of the copy the client has"
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            },
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "responses": {
@@ -200,18 +202,6 @@
             }
           },
           {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
-            },
-            "description": "the calling user (set by the gateway after S5)"
-          },
-          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -222,6 +212,19 @@
               "nullable": true
             },
             "description": "ETag of the copy the client has"
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            },
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "responses": {
@@ -281,14 +284,15 @@
           {
             "name": "X-User-Id",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
               "type": "string",
               "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
+              "nullable": true
             },
-            "description": "the calling user (set by the gateway after S5)"
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "responses": {
@@ -340,14 +344,15 @@
           {
             "name": "X-User-Id",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
               "type": "string",
               "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
+              "nullable": true
             },
-            "description": "the calling user (set by the gateway after S5)"
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "requestBody": {
@@ -409,14 +414,15 @@
           {
             "name": "X-User-Id",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
               "type": "string",
               "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
+              "nullable": true
             },
-            "description": "the calling user (set by the gateway after S5)"
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "requestBody": {
@@ -490,18 +496,6 @@
             }
           },
           {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
-            },
-            "description": "the calling user (set by the gateway after S5)"
-          },
-          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -512,6 +506,19 @@
               "nullable": true
             },
             "description": "ETag of the copy the client has"
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
+              "type": "string",
+              "format": "uuid",
+              "nullable": true
+            },
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "responses": {
@@ -647,14 +654,15 @@
           {
             "name": "X-User-Id",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
               "type": "string",
               "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
+              "nullable": true
             },
-            "description": "the calling user (set by the gateway after S5)"
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "requestBody": {
@@ -795,14 +803,15 @@
           {
             "name": "X-User-Id",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
+              "description": "set by the gateway from the access token (S5); a client cannot set it",
+              "title": "X-User-Id",
               "type": "string",
               "format": "uuid",
-              "description": "the calling user (set by the gateway after S5)",
-              "title": "X-User-Id"
+              "nullable": true
             },
-            "description": "the calling user (set by the gateway after S5)"
+            "description": "set by the gateway from the access token (S5); a client cannot set it"
           }
         ],
         "responses": {

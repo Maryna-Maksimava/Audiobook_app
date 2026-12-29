@@ -1,9 +1,8 @@
 """DELETE /books/{id}: rows, files and unfinished jobs go (web-api.md §4, BookFailed screen)."""
 import os
 import pathlib
-import uuid
 
-from tests.integration.conftest import annotated, api, jobs, set_voices, upload, wait_for
+from tests.integration.conftest import guest, annotated, api, jobs, set_voices, upload, wait_for
 
 # host directory of the stack's file storage; set by `make test-int`. Unset: file checks are skipped.
 BLOBS = os.environ.get("AB_BLOBS")
@@ -53,6 +52,6 @@ def test_delete_right_after_upload(lib, pipe, test_epub):
 
 def test_other_user_cannot_delete(lib, test_epub):
     book_id = upload(lib, test_epub).json()["id"]
-    with api(uuid.uuid4()) as other:
+    with api(guest()) as other:
         assert other.delete(f"/books/{book_id}").status_code == 404
     assert lib.get(f"/books/{book_id}").status_code == 200

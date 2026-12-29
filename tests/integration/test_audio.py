@@ -4,13 +4,12 @@ upload -> text -> voices -> synth jobs -> audio files -> library -> player answe
 """
 import os
 import pathlib
-import uuid
 
 import httpx
 import pytest
 
 from tests.conftest import TEST_BOOK_SENTENCES
-from tests.integration.conftest import GATEWAY, SERENA, annotated, set_voices, synth_jobs, upload, wait_for
+from tests.integration.conftest import GATEWAY, bearer, guest, SERENA, annotated, set_voices, synth_jobs, upload, wait_for
 
 pytestmark = pytest.mark.tts
 BLOBS = os.environ.get("AB_BLOBS")
@@ -66,7 +65,7 @@ def test_audio_through_the_gateway(lib, voiced):
         part = h.get(seg["audio"]["url"], headers={"Range": "bytes=0-99"})
         assert part.status_code == 206 and len(part.content) == 100
         assert h.get(f"/api/library/audio/{seg['id']}").status_code == 200       # without p
-    with httpx.Client(base_url=GATEWAY, headers={"X-User-Id": str(uuid.uuid4())}, timeout=10) as other:
+    with httpx.Client(base_url=GATEWAY, headers=bearer(guest()), timeout=10) as other:
         assert other.get(seg["audio"]["url"]).status_code == 404
     assert httpx.get(f"{GATEWAY}/_blobs/books/{book_id}/raw.json").status_code == 404   # internal only
 

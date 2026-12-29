@@ -1,6 +1,6 @@
 # Architecture (draft v0)
 
-Kind: area doc (design). State 2026-12-29: design agreed up to D31; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
+Kind: area doc (design). State 2026-12-29: design agreed up to D32; code exists for part of it, see `as-built.md`. Inputs: `SUMMARY.md` (BA requirements), course requirements (Database, Microservices).
 Related: `DB.md` (logical schema), `PLAN.md` (phases).
 
 ## 1. Honest framing
@@ -274,6 +274,7 @@ Only the gateway publishes a port. Later option (not now): a `tts` worker on the
 | D29 | The sign-in screen offers a guest button next to Google sign-in (D6) (owner, 2026-12-19) |
 | D30 | The web app is built into the gateway image (`deploy/Dockerfile.web`) and served by nginx; no separate web server. The player fetches each sentence's audio with `fetch()` and plays it from a blob URL, because an `<audio>` element cannot send the user header or token; this also lets it fetch the next sentences ahead (S6, `as-built.md` §15) |
 | D31 | Russian is read by the Qwen3-TTS preset voices (Райан narrator, Серена dialogue): they follow emotion hints; their English accent is accepted. A clone of the Russian reference reader (native, no emotion control) is not offered for now. Chosen by the owner 2026-12-29 |
+| D32 | Tokens (S5): access token = JWT, HS256 with one server secret, 15 min, kept in browser memory; refresh token = random secret in an HttpOnly `SameSite=Strict` cookie for `/api/auth`, 30 days, rotated on every use, a replayed old one closes the session. The gateway checks the access token with `auth_request` → `auth /verify` (signature and expiry, no DB) before `library` only; no token passes without `X-User-Id` (public calls). `pipeline` stays outside the check until a worker token exists |
 
 ## 10. Open (not blocking the diagrams)
 

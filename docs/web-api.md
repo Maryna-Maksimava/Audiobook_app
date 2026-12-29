@@ -78,11 +78,13 @@ flowchart LR
 
 | Endpoint | Body | Answer | State |
 |---|---|---|---|
-| `POST /google` | `id_token` (from Google Identity Services in the browser) | `200 {access_token, expires_in, user}` + refresh token in an `HttpOnly` cookie | new |
-| `POST /guest` | — | same as `/google`; the user has no identity row (`DB.md` §2) | new |
-| `POST /refresh` | refresh cookie | new `access_token`; the old refresh token is revoked (rotation) | new |
-| `POST /logout` | refresh cookie | `204`; session revoked, cookie cleared | new |
-| `GET /me` | — | `{id, display_name, email, provider}`; `email` and `provider` are `null` for a guest | new |
+| `POST /google` | `id_token` (from Google Identity Services in the browser); off (`503`) until `AUTH_GOOGLE_CLIENT_ID` is set | `200 {access_token, expires_in, user}` + refresh token in an `HttpOnly` cookie | exists |
+| `POST /guest` | — | same as `/google`; the user has no identity row (`DB.md` §2) | exists |
+| `POST /refresh` | refresh cookie | new `access_token`; the old refresh token is revoked (rotation) | exists |
+| `POST /logout` | refresh cookie | `204`; session revoked, cookie cleared | exists |
+| `GET /me` | — | `{id, display_name, email, provider}`; `email` and `provider` are `null` for a guest | exists |
+| `GET /config` | — | `{google_client_id}`; `null` = Google sign-in off, show the guest button only | exists |
+| `GET /verify` | — | for the gateway only: `204` + `X-User-Id` for a valid token, `204` without it for no token, `401` for a bad one (`as-built.md` §16) | exists |
 
 `user` = the `GET /me` shape. Guest → Google upgrade keeps the user id (`ARCHITECTURE.md` §10 point 5). The sign-in screen has both buttons, Google and "Попробовать без входа" (D29).
 
