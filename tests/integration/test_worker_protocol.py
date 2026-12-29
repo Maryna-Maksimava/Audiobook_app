@@ -1,7 +1,7 @@
 """Job queue protocol of `pipeline` (as-built.md §8), with the test acting as a `tts` worker.
 
-No real `synth` worker exists yet, so `synth` jobs of an uploaded book stay queued and the test can
-claim them. Claim takes the first queued job by priority and age; a job that goes back to the queue
+`make test-int` runs these tests before it starts the `tts` worker, so the `synth` jobs of a book stay
+queued and the test can claim them. Claim takes the first queued job by priority and age; a job that goes back to the queue
 keeps its place, so the next claim returns it again.
 """
 import time
@@ -9,15 +9,17 @@ import uuid
 
 import pytest
 
-from tests.integration.conftest import jobs, upload, wait_for
+from tests.integration.conftest import MODEL, annotated, jobs, set_voices, upload, wait_for
 
 
 @pytest.fixture(scope="module")
 def synth_book(test_epub_module):
-    """A book whose text is annotated, so its synth jobs are queued."""
+    """A book whose text is annotated and whose voices are set, so its synth jobs are queued."""
     from tests.integration.conftest import api
     with api(uuid.uuid4()) as lib, api(service="pipeline") as pipe:
         book = upload(lib, test_epub_module).json()
+        annotated(lib, book["id"])
+        assert set_voices(lib, book["id"]).status_code == 202
         wait_for(lambda: sum(j["kind"] == "synth" for j in jobs(pipe, book["id"])) == 4,
                  timeout=90, what="synth jobs queued")
         return book["id"]
@@ -31,8 +33,9 @@ def test_epub_module(tmp_path_factory):
     return out
 
 
-def _claim(pipe, worker, lease_s=60, kinds=("synth",)):
-    return pipe.post("/jobs/claim", json={"worker": worker, "kinds": list(kinds), "lease_s": lease_s})
+def _claim(pipe, worker, lease_s=60, kinds=("synth",), models=(MODEL,)):
+    return pipe.post("/jobs/claim", json={"worker": worker, "kinds": list(kinds), "models": list(models),
+                                          "lease_s": lease_s})
 
 
 def _status(pipe, job):

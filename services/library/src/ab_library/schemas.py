@@ -24,9 +24,33 @@ class Progress(BaseModel):
 
 
 class Voices(BaseModel):
-    narrator: str
-    dialogue: str | None
-    emotions: bool
+    narrator: int = Field(description="voice id from GET /voices")
+    dialogue: int | None = Field(None, description="voice for dialogue lines; null = the narrator reads them")
+    emotions: bool = Field(True, description="pass the emotion of each sentence to voices that follow it")
+
+
+class VoicesIn(Voices):
+    """PUT /books/{id}/voices."""
+    from_segment: uuid.UUID | None = Field(
+        None, description="voice switch: re-voice from this sentence on; null = the whole book")
+
+
+class Voice(BaseModel):
+    id: int
+    name: str
+    model: str = Field(description="TTS model code")
+    voice_class: Literal["standard", "expressive"] = Field(alias="class", serialization_alias="class",
+                                                         description="standard = fast, expressive = emotional")
+    languages: list[Literal["ru", "en"]]
+    emotions: bool = Field(description="the voice follows emotion hints")
+    sample_url: str | None = Field(None, description="5 s preview; null until made")
+
+
+class Credit(BaseModel):
+    name: str
+    role: str
+    licence: str
+    attribution: str
 
 
 class Position(BaseModel):
@@ -58,7 +82,7 @@ class ChapterSummary(BaseModel):
     segments: int
     segments_ready: int
     segments_failed: int
-    duration_ms: int | None = Field(None, description="sum of the audio durations, when all is synthesised")
+    duration_ms: int | None = Field(None, description="sum of the audio durations, when every sentence has audio")
 
 
 class BookDetail(Book):

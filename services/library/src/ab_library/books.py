@@ -26,14 +26,25 @@ IfNoneMatch = Annotated[str | None, Header(alias="If-None-Match", description="E
 NOT_FOUND = {404: {"model": Error, "description": "no such book, or it belongs to another user"}}
 
 COLS = ("b.id, b.title, b.file_type, b.file_size, b.status, b.language, b.created_at, b.version, "
-        "b.failure_stage, b.failure_code, b.failure_attempts")
-# counts for the progress object; audio counts come with the tts step (S4b)
+        "b.failure_stage, b.failure_code, b.failure_attempts, "
+        "b.narrator_voice_id, b.dialogue_voice_id, b.emotions, b.profile_id")
+
+# A sentence is "ready" when it has audio in any profile: after a voice switch the sentences before the
+# switch keep their old audio (D15). It is "failed" when synthesis in the current profile failed and
+# no audio exists. The same rules are in `audio_of` (text.py) for the single sentence.
+READY = "exists (select 1 from segment_audio a where a.segment_id = s.id and a.status = 'done')"
+FAILED = (f"(not {READY} and exists (select 1 from segment_audio a where a.segment_id = s.id "
+          "and a.status = 'failed' and a.profile_id = b.profile_id))")
 PROGRESS = ("coalesce(cc.chapters, 0) as chapters, coalesce(cc.annotated, 0) as chapters_annotated, "
-            "coalesce(sc.segments, 0) as segments")
+            "coalesce(sc.segments, 0) as segments, coalesce(sc.ready, 0) as segments_ready, "
+            "coalesce(sc.failed, 0) as segments_failed")
 PROGRESS_JOIN = (
     "left join lateral (select count(*) as chapters, count(*) filter (where text_ready) as annotated "
     "                   from chapter where book_id = b.id) cc on true "
-    "left join lateral (select count(*) as segments from segment s join chapter ch on ch.id = s.chapter_id "
+    "left join lateral (select count(*) as segments, "
+    f"                          count(*) filter (where {READY}) as ready, "
+    f"                          count(*) filter (where {FAILED}) as failed "
+    "                   from segment s join chapter ch on ch.id = s.chapter_id "
     "                   where ch.book_id = b.id) sc on true")
 
 
@@ -41,9 +52,12 @@ def view(row: dict) -> dict:
     """Book row -> API shape (`schemas.Book`)."""
     stage, code, attempts = (row.pop(k) for k in ("failure_stage", "failure_code", "failure_attempts"))
     row["failure"] = {"stage": stage, "code": code, "attempts": attempts} if row["status"] == "failed" else None
-    row["progress"] = {"chapters": row.pop("chapters", 0), "chapters_annotated": row.pop("chapters_annotated", 0),
-                       "segments": row.pop("segments", 0), "segments_ready": 0, "segments_failed": 0}
-    row["voices"] = None        # D27: set by PUT /books/{id}/voices (not written yet)
+    row["progress"] = {k: row.pop(k, 0) for k in ("chapters", "chapters_annotated", "segments",
+                                                  "segments_ready", "segments_failed")}
+    narrator, dialogue, emotions = (row.pop(k) for k in ("narrator_voice_id", "dialogue_voice_id", "emotions"))
+    row.pop("profile_id")
+    # D27: null until PUT /books/{id}/voices; synthesis has not started then
+    row["voices"] = {"narrator": narrator, "dialogue": dialogue, "emotions": emotions} if narrator else None
     row["position"] = None      # PLAYBACK_POSITION (not written yet)
     return row
 
@@ -131,13 +145,23 @@ async def get_book(request: Request, response: Response, book_id: uuid.UUID, use
             return Response(status_code=304, headers={"ETag": tag})
         chapters = await (await c.execute(
             "select c.position, c.title, c.text_ready, "
-            "       (select count(*) from segment s where s.chapter_id = c.id) as segments, "
-            "       (select s.content from segment s where s.chapter_id = c.id and s.content <> c.title "
-            "         order by s.position limit 1) as first_line "
-            "from chapter c where c.book_id = %s order by c.position", (book_id,))).fetchall()
+            "       count(s.id) as segments, "
+            f"      count(s.id) filter (where {READY}) as segments_ready, "
+            f"      count(s.id) filter (where {FAILED}) as segments_failed, "
+            "       (select s2.content from segment s2 where s2.chapter_id = c.id and s2.content <> c.title "
+            "         order by s2.position limit 1) as first_line, "
+            "       sum((select a.duration_ms from segment_audio a where a.segment_id = s.id and a.status = 'done' "
+            "            order by a.profile_id = b.profile_id desc, a.created_at desc limit 1)) as duration_ms "
+            "from chapter c join book b on b.id = c.book_id left join segment s on s.chapter_id = c.id "
+            "where c.book_id = %s group by c.id, b.profile_id order by c.position", (book_id,))).fetchall()
     response.headers["ETag"] = tag
     book = view(row)
-    book["chapters"] = [{**ch, "segments_ready": 0, "segments_failed": 0, "duration_ms": None} for ch in chapters]
+    for ch in chapters:     # the length is known when every sentence has audio
+        if not ch["text_ready"] or ch["segments_ready"] < ch["segments"] or not ch["segments"]:
+            ch["duration_ms"] = None
+        else:
+            ch["duration_ms"] = int(ch["duration_ms"])
+    book["chapters"] = chapters
     return book
 
 

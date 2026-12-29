@@ -472,6 +472,217 @@
           }
         }
       }
+    },
+    "/voices": {
+      "get": {
+        "tags": [
+          "voices"
+        ],
+        "summary": "List Voices",
+        "description": "The voice catalogue. With `language`, voices that do not speak it are still listed (with their\n`languages`), so the voice-switch sheet can show them disabled.",
+        "operationId": "list_voices_voices_get",
+        "parameters": [
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Language",
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Voice"
+                  },
+                  "title": "Response List Voices Voices Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credits": {
+      "get": {
+        "tags": [
+          "voices"
+        ],
+        "summary": "Credits",
+        "description": "Models and data the audio is made with, for the About screen (D11).",
+        "operationId": "credits_credits_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Credit"
+                  },
+                  "type": "array",
+                  "title": "Response Credits Credits Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/voices": {
+      "put": {
+        "tags": [
+          "voices"
+        ],
+        "summary": "Set Voices",
+        "description": "Choose the voices and start synthesis (D27). Calling it again switches the voice: sentences from\n`from_segment` on are voiced again, audio already made stays.",
+        "operationId": "set_voices_books__book_id__voices_put",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "the calling user (set by the gateway after S5)",
+              "title": "X-User-Id"
+            },
+            "description": "the calling user (set by the gateway after S5)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoicesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such book, or it belongs to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the book text is not ready yet, or the book failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "unknown voice, a voice that does not speak the book's language, voices of two models, or a sentence not in this book",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/voices/{voice_id}/sample": {
+      "get": {
+        "tags": [
+          "voices"
+        ],
+        "summary": "Sample",
+        "description": "5 s preview of a voice (US-08); the file is sent by the gateway (D14).",
+        "operationId": "sample_voices__voice_id__sample_get",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Voice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "no sample yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -776,7 +987,7 @@
           },
           "duration_ms": {
             "title": "Duration Ms",
-            "description": "sum of the audio durations, when all is synthesised",
+            "description": "sum of the audio durations, when every sentence has audio",
             "type": "integer",
             "nullable": true
           }
@@ -791,6 +1002,34 @@
           "segments_failed"
         ],
         "title": "ChapterSummary"
+      },
+      "Credit": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "licence": {
+            "type": "string",
+            "title": "Licence"
+          },
+          "attribution": {
+            "type": "string",
+            "title": "Attribution"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "role",
+          "licence",
+          "attribution"
+        ],
+        "title": "Credit"
       },
       "Error": {
         "properties": {
@@ -1043,29 +1282,123 @@
         ],
         "title": "ValidationError"
       },
-      "Voices": {
+      "Voice": {
         "properties": {
-          "narrator": {
-            "type": "string",
-            "title": "Narrator"
+          "id": {
+            "type": "integer",
+            "title": "Id"
           },
-          "dialogue": {
-            "title": "Dialogue",
+          "name": {
             "type": "string",
-            "nullable": true
+            "title": "Name"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "TTS model code"
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "expressive"
+            ],
+            "title": "Class",
+            "description": "standard = fast, expressive = emotional"
+          },
+          "languages": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "ru",
+                "en"
+              ]
+            },
+            "type": "array",
+            "title": "Languages"
           },
           "emotions": {
             "type": "boolean",
-            "title": "Emotions"
+            "title": "Emotions",
+            "description": "the voice follows emotion hints"
+          },
+          "sample_url": {
+            "title": "Sample Url",
+            "description": "5 s preview; null until made",
+            "type": "string",
+            "nullable": true
           }
         },
         "type": "object",
         "required": [
-          "narrator",
-          "dialogue",
+          "id",
+          "name",
+          "model",
+          "class",
+          "languages",
           "emotions"
         ],
+        "title": "Voice"
+      },
+      "Voices": {
+        "properties": {
+          "narrator": {
+            "type": "integer",
+            "title": "Narrator",
+            "description": "voice id from GET /voices"
+          },
+          "dialogue": {
+            "title": "Dialogue",
+            "description": "voice for dialogue lines; null = the narrator reads them",
+            "type": "integer",
+            "nullable": true
+          },
+          "emotions": {
+            "type": "boolean",
+            "title": "Emotions",
+            "description": "pass the emotion of each sentence to voices that follow it",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "narrator"
+        ],
         "title": "Voices"
+      },
+      "VoicesIn": {
+        "properties": {
+          "narrator": {
+            "type": "integer",
+            "title": "Narrator",
+            "description": "voice id from GET /voices"
+          },
+          "dialogue": {
+            "title": "Dialogue",
+            "description": "voice for dialogue lines; null = the narrator reads them",
+            "type": "integer",
+            "nullable": true
+          },
+          "emotions": {
+            "type": "boolean",
+            "title": "Emotions",
+            "description": "pass the emotion of each sentence to voices that follow it",
+            "default": true
+          },
+          "from_segment": {
+            "title": "From Segment",
+            "description": "voice switch: re-voice from this sentence on; null = the whole book",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "narrator"
+        ],
+        "title": "VoicesIn",
+        "description": "PUT /books/{id}/voices."
       }
     }
   },
@@ -1077,6 +1410,10 @@
     {
       "name": "text",
       "description": "chapters and sentences for the player"
+    },
+    {
+      "name": "voices",
+      "description": "voice catalogue, the voices of a book (starts synthesis), credits"
     },
     {
       "name": "health",

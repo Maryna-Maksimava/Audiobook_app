@@ -3,7 +3,7 @@
 import pytest
 
 from tests.conftest import TEST_BOOK_SENTENCES
-from tests.integration.conftest import jobs, upload, wait_for
+from tests.integration.conftest import jobs, set_voices, synth_jobs, upload, wait_for
 
 
 def _manifest_when_annotated(lib, book_id):
@@ -41,8 +41,12 @@ def test_test_book_reaches_the_manifest(lib, pipe, fmt, request):
     js = wait_for(all_annotated, what="text jobs done")
     kinds = sorted(j["kind"] for j in js if j["kind"] != "synth")
     assert kinds == ["analyse", "annotate", "annotate", "annotate", "extract"]
-    synth = sorted((j["priority"], j["status"]) for j in js if j["kind"] == "synth")
-    assert synth == [(0, "queued"), (1000, "queued"), (1001, "queued"), (2000, "queued")]
+    # D27: no synthesis until the user chose the voices
+    assert not [j for j in js if j["kind"] == "synth"]
+    assert set_voices(lib, book["id"]).status_code == 202
+    synth = wait_for(lambda: len(s := synth_jobs(pipe, book["id"])) == 4 and s, what="synth jobs queued")
+    assert sorted((j["priority"], j["status"]) for j in synth) == [
+        (0, "queued"), (1000, "queued"), (1001, "queued"), (2000, "queued")]
 
 
 def _failed(lib, book_id):

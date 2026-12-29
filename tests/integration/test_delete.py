@@ -3,7 +3,7 @@ import os
 import pathlib
 import uuid
 
-from tests.integration.conftest import api, jobs, upload, wait_for
+from tests.integration.conftest import annotated, api, jobs, set_voices, upload, wait_for
 
 # host directory of the stack's file storage; set by `make test-int`. Unset: file checks are skipped.
 BLOBS = os.environ.get("AB_BLOBS")
@@ -15,6 +15,8 @@ def _files(book_id: str) -> pathlib.Path | None:
 
 def test_delete_a_prepared_book(lib, pipe, test_epub):
     book_id = upload(lib, test_epub).json()["id"]
+    annotated(lib, book_id)
+    assert set_voices(lib, book_id).status_code == 202
     js = wait_for(lambda: (js := jobs(pipe, book_id)) and any(j["kind"] == "synth" for j in js) and js,
                   timeout=90, what="synth jobs queued")
     assert any(j["status"] == "queued" for j in js)

@@ -1,6 +1,6 @@
 # As built: how the running code works
 
-Kind: area doc. State 2026-12-19: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); `synth` jobs are queued and nobody takes them yet. No `tts` worker, no sign-in, no web page.
+Kind: area doc. State 2026-12-29: skeleton steps S1–S4a run, with unit and integration tests in CI (§10): upload of an EPUB → `extract` worker → `annotate` worker (rules; book analysis, then chapters) → `library` serves the book and its chapters with `ETag` (D28); voices can be chosen, which queues the `synth` jobs (D27, §13); nobody takes them yet. No `tts` worker, no sign-in, no web page.
 Design and reasons: `ARCHITECTURE.md`. What is next: `STATUS.md`.
 
 One section per mechanism, with the names used in the code. Terms (outbox, lease, trace id, ...): `ARCHITECTURE.md` §2 "Terms used below".
@@ -77,6 +77,9 @@ Log line format (JSON, one per line): `ts`, `lvl`, `svc`, `trace`, `log`, `msg`.
 | `GET /books/{id}` | one book with chapter summaries (D28); 404 also when it belongs to another user |
 | `GET /books/{id}/chapters/{n}` | the sentences of one chapter (D28) |
 | `GET /books/{id}/manifest` | the whole book in one answer; deprecated, kept until the web app uses the two calls above (§9) |
+| `GET /voices?language=` | the voice catalogue (§13) |
+| `GET /credits` | models the audio is made with, licence and attribution (D11) |
+| `PUT /books/{id}/voices` | chooses the voices and starts synthesis, also the voice switch (D27, §13); `202` |
 | `DELETE /books/{id}` | deletes the book: rows (chapters and sentences go with it by `on delete cascade`), the event `book.deleted` in the same transaction, then the folder `books/<id>/` with all its files; `204`, or 404 also for another user's book |
 
 The answer shapes are Pydantic models in `ab_library/schemas.py`, the same as `web-api.md` §4. Fields that need parts not written yet are there with an empty value: `voices` and `position` are `null`, the audio counts are 0, `audio` is `null`.
@@ -128,6 +131,7 @@ Event catalogue (grows per step):
 | `chapter.annotated` | `pipeline` | `book_id`, `chapter`, `text_key`, `chunks[]` = `chapter`, `idx`, `first_sentence`, `sentence_count` |
 | `chunk.ready` | `pipeline` | `book_id`, `chapter`, `idx`, `profile`, `segments[]` as reported by the worker |
 | `chunk.failed` | `pipeline` | `book_id`, `chapter`, `idx`, `first_sentence`, `sentence_count`, `profile`, `error`, `code` |
+| `book.voices_set` | `library` | `book_id`, `owner_id`, `language`, `profile` = `id`, `hash`, `model`, `params`; `from_segment` = `chapter`, `position` or null (§13) |
 | `book.deleted` | `library` | `book_id`, `owner_id`; `pipeline` cancels the book's `queued` and `leased` jobs |
 | `book.failed` | `pipeline` | `book_id`, `stage` (`extract`, `analyse` or `annotate`), `chapter`, `error`, `code` (§9 errors; `lease_expired` when the worker stopped answering), `attempts` |
 
@@ -158,10 +162,10 @@ Tables now:
 | Schema | Tables |
 |---|---|
 | `auth` | `outbox` |
-| `library` | `book`, `chapter`, `segment`, `outbox`, `inbox` |
-| `pipeline` | `chunk`, `job`, `job_attempt`, `outbox`, `inbox`; functions `claim_job`, `requeue_expired` |
+| `library` | `book`, `chapter`, `segment`, `tts_model`, `voice_class`, `voice`, `voice_language`, `render_profile`, `segment_audio`, `outbox`, `inbox` |
+| `pipeline` | `chunk`, `job`, `job_attempt`, `book_voice`, `outbox`, `inbox`; functions `claim_job`, `requeue_expired` |
 
-The `library` tables are the skeleton version: `file_type`, `status`, `language`, `emotion` are text columns with a CHECK, not the reference tables of `DB.md` §3 (`DB.md` §7 point 2 is open). `segment.paragraph` is not in `DB.md` yet: the player needs it to lay sentences out as paragraphs.
+The `library` tables are the skeleton version: `file_type`, `status`, `language`, `emotion` are text columns with a CHECK, not the reference tables of `DB.md` §3 (`DB.md` §7 point 2 is open). `segment.paragraph` is not in `DB.md` yet: the player needs it to lay sentences out as paragraphs. The voice tables (migration `library/0007`) follow `DB.md` §3 with real reference tables (`tts_model`, `voice_class`); additions: `voice.follows_emotion`, `book.emotions`, `book.profile_id` (the current profile), `created_at` on `render_profile` and `segment_audio`.
 
 ## 8. Job queue and worker protocol (`pipeline`)
 
@@ -188,12 +192,12 @@ What follows a finished job (`jobs.py`, `AFTER`):
 |---|---|---|
 | `extract` | `raw_key`, `title`, `language`, `chapters[]` = `{title, paragraphs: n}` | publishes `book.extracted`; inserts the `analyse` job |
 | `analyse` | `context_key` | inserts one `annotate` job per chapter, all at once |
-| `annotate` | `text_key`, `sentences` (count), `context_delta` | cuts the chapter into chunks of 30 sentences (`idx` = number of the chunk inside the chapter); inserts one `synth` job per chunk; publishes `chapter.annotated` |
+| `annotate` | `text_key`, `sentences` (count), `context_delta` | cuts the chapter into chunks of 30 sentences (`idx` = number of the chunk inside the chapter); inserts one `synth` job per chunk only if the voices are already set (`book_voice`, D27); publishes `chapter.annotated` |
 | `synth` | `segments[]` (audio key and duration per sentence) | publishes `chunk.ready` |
 
 Job priority follows the book: `chapter × 1000 + idx`, lower first, for `annotate` and `synth` alike. Chapters finish annotation in any order; synthesis still takes the earliest queued text first.
 
-Job payload for `synth`: `text_key` (the chapter file), `idx`, `chapter`, `first_sentence`, `sentence_count`, `profile`. `job.model_code` (from `profile.model`) selects which `tts` worker may claim it; a job without a model fits any worker of that kind.
+Job payload for `synth`: `text_key` (the chapter file), `idx`, `chapter`, `first_sentence`, `sentence_count`, `language`, `profile`. `job.model_code` (from `profile.model`) selects which `tts` worker may claim it; a job without a model fits any worker of that kind. When the jobs are made: §13.
 
 ```mermaid
 sequenceDiagram
@@ -370,7 +374,8 @@ What they check:
 | `integration/test_delete.py` | delete of a prepared book: `204`, then 404 on the book and its chapters, the files folder is gone, `synth` jobs `cancelled`; delete right after upload leaves no open job; another user gets 404 |
 | `unit/test_openapi.py` | 3.1 → 3.0 rewrite rules; the three documents are valid OpenAPI 3.0, every operation has a tag and a text; `docs/api/` matches the code (§12) |
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
-| `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; 4 `synth` jobs queued in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
+| `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
+| `integration/test_voices.py` | catalogue and credits; choosing voices queues synthesis; voice switch from a sentence and back; voices set before annotation finished; refused choices (`422`, `409`, `404`) |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
 
 `make test-int` does not touch the dev stack. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
@@ -401,7 +406,6 @@ Coverage: the unit tests cover 59 % of the lines of `ab_common`, `ab_pipeline`, 
 | chapter heading | also stored as the first sentence of the chapter (it will be read aloud) | decide with the player |
 | emotion label per sentence | `annotate` leaves `emotion` empty | emotion classifier exists |
 | workers identify themselves to `pipeline` with a token | any caller of `/api/pipeline/jobs/*` is accepted | S5 or hardening |
-| `synth` jobs are created when the user sets the voices, event `book.voices_set` (D27) | created right after `annotate`, with the profile of `book.uploaded` | S4b |
 | `/manifest` removed (D28) | kept, marked deprecated, next to the two new calls | S6 (when the web app uses the new calls) |
 
 ## 12. API documentation (OpenAPI 3.0)
@@ -417,4 +421,39 @@ Each service describes its HTTP API in an OpenAPI 3.0 document, made from the co
 FastAPI writes OpenAPI 3.1. `ab_common/openapi.py` rewrites the few 3.1 forms into 3.0 (`anyOf` with `null` → `nullable: true`, `const` → `enum`, and a few more, listed in the module), and every service serves the rewritten document. The gateway serves a service under `/api/<service>/` and cuts that prefix off; uvicorn runs with `--root-path /api/<service>` (`deploy/compose.yml`) so the docs page asks for the right URL, and the document lists `/api/<service>` as its server.
 
 Checks: `tests/unit/test_openapi.py` validates the three documents with `openapi-spec-validator`, requires a tag and a text on every operation, and compares `docs/api/` with the code; CI runs `tools/export_openapi.py --check` before the unit tests, so a changed endpoint without `make openapi` fails the build. `tests/integration/test_health.py` opens `/openapi.json` and `/docs` of each service through the gateway.
+
+## 13. Voices and synthesis (S4b)
+
+### Choosing the voices starts synthesis (D27)
+
+The catalogue lives in `library` (migration `library/0007`): `tts_model` (what a `tts` worker can run, with licence and attribution), `voice` (a voice inside a model, its class and whether it follows emotion hints) and `voice_language`. It is seeded with the two preset voices of Qwen3-TTS 1.7B that are used for now: Райан (`ryan`) and Серена (`serena`), both expressive, both speak Russian with an accent (D20). `GET /voices` lists them.
+
+`PUT /books/{id}/voices` (`ab_library/voices.py`) takes `narrator`, `dialogue` (or null), `emotions` and `from_segment`. It refuses an unknown voice, a voice that does not speak the book's language, and two voices of different models (`422`; one chunk is voiced by one worker), and a book whose text is not extracted yet or that failed (`409`). Then, in one transaction, it
+
+1. builds the render profile params `{model, narrator, dialogue, emotions}` (voice codes), and their hash = sha256 of the canonical JSON (D15); finds the `render_profile` row with that hash or inserts one;
+2. stores the voices and `profile_id` on the book and raises `book.version`;
+3. writes the event `book.voices_set`.
+
+`pipeline` (`on_book_voices_set` in `jobs.py`) keeps the current profile of each book in `book_voice`. From `from_segment` on, or for the whole book when it is null:
+
+- queued `synth` jobs of another profile are `cancelled`; a job that is already running finishes, and its audio stays as a cache (D15);
+- every chunk that has no queued, running or finished job in the new profile gets a new job.
+
+Chunks before `from_segment` keep their jobs, so the part already listened to is not voiced again. A chapter annotated after the voices were set gets its jobs in `after_annotate`, because `book_voice` exists by then. The two orders (voices first, or text first) end in the same jobs.
+
+```mermaid
+sequenceDiagram
+    participant W as web app
+    participant L as library
+    participant P as pipeline
+    participant T as tts worker
+    W->>L: PUT /books/{id}/voices
+    L->>L: render_profile, book.profile_id, outbox: book.voices_set
+    L-->>W: 202 + book
+    L-)P: book.voices_set
+    P->>P: book_voice; cancel old queued synth jobs from from_segment; new jobs
+    T->>P: claim (synth, model qwen3-tts-1.7b)
+```
+
+Checked 2026-12-29 (`tests/integration/test_voices.py`): no `synth` job before the voices are set; 4 after; the same voices again change nothing; a switch from sentence 5 of chapter 1 cancels 3 queued jobs and queues 3, chapter 0 keeps its job; switching back for the whole book cancels the 3 new ones and queues 3 again; voices set while the chapters are still being annotated give the same 4 jobs.
 

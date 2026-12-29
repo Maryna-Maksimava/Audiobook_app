@@ -26,8 +26,40 @@ async def on_book_uploaded(c, p: dict) -> None:
         "insert into job (kind, book_id, owner_id, payload, trace_id) values ('extract', %s, %s, %s, %s)",
         (p["book_id"], p["owner_id"],
          Jsonb({"file_key": p["file_key"], "file_type": p["file_type"],
-                "raw_key": f"books/{p['book_id']}/raw.json", "profile": p.get("profile")}),
+                "raw_key": f"books/{p['book_id']}/raw.json"}),
          log.trace_id.get()))
+
+
+async def on_book_voices_set(c, p: dict) -> None:
+    """The user chose the voices (D27), first time or as a switch. From `from_segment` on (or the whole
+    book): queued synth jobs of another profile are cancelled, and every chunk that has no job in the new
+    profile gets one. A job that is running keeps running; its audio stays as a cache (D15). Chunks before
+    `from_segment` keep their jobs. Chapters annotated later get their jobs in after_annotate."""
+    voice = await (await c.execute(
+        "insert into book_voice (book_id, owner_id, language, profile) values (%s, %s, %s, %s) "
+        "on conflict (book_id) do update set profile = excluded.profile, language = excluded.language, "
+        "set_at = now() returning *",
+        (p["book_id"], p["owner_id"], p["language"], Jsonb(p["profile"])))).fetchone()
+    start = p.get("from_segment")
+    # chunk at or after the start sentence: its last sentence is not before it
+    after = ("(%(fc)s::int is null or c.chapter > %(fc)s "
+             " or (c.chapter = %(fc)s and c.first_sentence + c.sentence_count > %(fp)s))")
+    args = {"book": p["book_id"], "hash": p["profile"]["hash"],
+            "fc": start["chapter"] if start else None, "fp": start["position"] if start else None}
+    cur = await c.execute(
+        "update job j set status = 'cancelled', updated_at = now() from chunk c "
+        "where j.chunk_id = c.id and j.book_id = %(book)s and j.kind = 'synth' and j.status = 'queued' "
+        f"  and j.payload->'profile'->>'hash' <> %(hash)s and {after}", args)
+    cancelled = cur.rowcount
+    todo = [r["id"] for r in await (await c.execute(
+        "select c.id from chunk c where c.book_id = %(book)s and " + after +
+        " and not exists (select 1 from job j where j.chunk_id = c.id and j.kind = 'synth' "
+        "                 and j.status in ('queued', 'leased', 'done') "
+        "                 and j.payload->'profile'->>'hash' = %(hash)s) "
+        "order by c.chapter, c.idx", args)).fetchall()]
+    queued = await queue_synth(c, voice, todo)
+    lg.info("book %s: voices set (profile %s, from %s): %d jobs cancelled, %d queued",
+            p["book_id"], p["profile"]["hash"][:12], start, cancelled, queued)
 
 
 async def on_book_deleted(c, p: dict) -> None:
@@ -71,8 +103,7 @@ async def after_extract(c, job: dict, result: dict) -> None:
         "insert into job (kind, book_id, owner_id, payload, trace_id) values ('analyse', %s, %s, %s, %s)",
         (job["book_id"], job["owner_id"],
          Jsonb({"raw_key": result["raw_key"], "chapter_count": len(chapters),
-                "context_key": f"books/{job['book_id']}/context.json",
-                "profile": job["payload"].get("profile")}), job["trace_id"]))
+                "context_key": f"books/{job['book_id']}/context.json"}), job["trace_id"]))
 
 
 async def after_analyse(c, job: dict, result: dict) -> None:
@@ -84,25 +115,43 @@ async def after_analyse(c, job: dict, result: dict) -> None:
             "values ('annotate', %s, %s, %s, %s, %s)",
             (job["book_id"], job["owner_id"], reading_order(chapter),
              Jsonb({"raw_key": p["raw_key"], "context_key": result["context_key"], "chapter": chapter,
-                    "text_key": f"books/{job['book_id']}/text/{chapter:04d}.json",
-                    "profile": p.get("profile")}), job["trace_id"]))
+                    "text_key": f"books/{job['book_id']}/text/{chapter:04d}.json"}), job["trace_id"]))
 
 
-async def after_annotate(c, job: dict, result: dict) -> None:
-    p = job["payload"]
-    profile = p.get("profile") or {}
-    chunks = cut_chunks(p["chapter"], result["sentences"])
-    for ch in chunks:
-        row = await (await c.execute(
-            "insert into chunk (book_id, chapter, idx, first_sentence, sentence_count) "
-            "values (%s, %s, %s, %s, %s) returning id",
-            (job["book_id"], ch["chapter"], ch["idx"], ch["first_sentence"], ch["sentence_count"]))).fetchone()
+async def queue_synth(c, voice: dict, chunk_ids: list) -> int:
+    """One synth job per chunk, in the book's current profile. The worker gets everything it needs in the
+    payload: where the sentences are, which of them, the language and the profile."""
+    rows = await (await c.execute(
+        "select id, chapter, idx, first_sentence, sentence_count, text_key from chunk where id = any(%s)",
+        (chunk_ids,))).fetchall()
+    for ch in rows:
         await c.execute(
             "insert into job (kind, book_id, owner_id, chunk_id, priority, model_code, payload, trace_id) "
             "values ('synth', %s, %s, %s, %s, %s, %s, %s)",
-            (job["book_id"], job["owner_id"], row["id"], reading_order(ch["chapter"], ch["idx"]),
-             profile.get("model"), Jsonb({"text_key": result["text_key"], "profile": profile, **ch}),
-             job["trace_id"]))
+            (voice["book_id"], voice["owner_id"], ch["id"], reading_order(ch["chapter"], ch["idx"]),
+             voice["profile"]["model"],
+             Jsonb({"text_key": ch["text_key"], "chapter": ch["chapter"], "idx": ch["idx"],
+                    "first_sentence": ch["first_sentence"], "sentence_count": ch["sentence_count"],
+                    "language": voice["language"], "profile": voice["profile"]}),
+             log.trace_id.get()))
+    return len(rows)
+
+
+async def after_annotate(c, job: dict, result: dict) -> None:
+    """Cut the chapter into chunks. Synth jobs follow now if the voices are set, else on book.voices_set."""
+    p = job["payload"]
+    chunks = cut_chunks(p["chapter"], result["sentences"])
+    ids = []
+    for ch in chunks:
+        row = await (await c.execute(
+            "insert into chunk (book_id, chapter, idx, first_sentence, sentence_count, text_key) "
+            "values (%s, %s, %s, %s, %s, %s) returning id",
+            (job["book_id"], ch["chapter"], ch["idx"], ch["first_sentence"], ch["sentence_count"],
+             result["text_key"]))).fetchone()
+        ids.append(row["id"])
+    voice = await (await c.execute("select * from book_voice where book_id = %s", (job["book_id"],))).fetchone()
+    if voice:
+        await queue_synth(c, voice, ids)
     await events.emit(c, "chapter.annotated", {
         "book_id": str(job["book_id"]), "chapter": p["chapter"], "text_key": result["text_key"],
         "chunks": chunks})

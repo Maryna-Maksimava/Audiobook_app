@@ -97,7 +97,7 @@ flowchart LR
 | `GET /books/{id}` | one book with chapter summaries, voices, position, failure | exists (`voices`, `position` always `null` yet) |
 | `GET /books/{id}/chapters/{n}` | the sentences of chapter `n` with audio | exists (`audio` always `null` yet) |
 | `GET /books/{id}/manifest` | the whole book in one answer (`as-built.md` §9) | exists; removed when the web app uses the two calls above |
-| `PUT /books/{id}/voices` | sets the voices; starts or restarts synthesis (§5) | new |
+| `PUT /books/{id}/voices` | sets the voices; starts or restarts synthesis (§5) | exists |
 | `POST /books/{id}/priority` | `{segment_id}`: synthesise from this sentence first | new |
 | `PUT /books/{id}/position` | `{segment_id, offset_ms}`: where the user stopped | new |
 | `DELETE /books/{id}` | deletes the file, text, audio and rows; `204` | exists |
@@ -155,9 +155,9 @@ Chapter in `GET /books/{id}/chapters/{n}`:
 
 | Endpoint | Answer | State |
 |---|---|---|
-| `GET /voices?language=ru` | `[{id, name, class, languages[], emotions, sample_url}]`; `class` = `standard` (fast) or `expressive`; `emotions` = whether the voice follows emotion hints | new |
-| `GET /voices/{id}/sample` | 5 s AAC sample (US-08) | new |
-| `GET /credits` | `[{name, role, licence, attribution}]` from `TTS_MODEL` (D11) | new |
+| `GET /voices?language=ru` | `[{id, name, model, class, languages[], emotions, sample_url}]`; `class` = `standard` (fast) or `expressive`; `emotions` = whether the voice follows emotion hints; voices of the language first | exists |
+| `GET /voices/{id}/sample` | 5 s AAC sample (US-08) | exists (404 until samples are made) |
+| `GET /credits` | `[{name, role, licence, attribution}]` from `TTS_MODEL` (D11) | exists |
 | `GET /settings`, `PUT /settings` | `{default_voice, playback_rate}` (`DB.md` §3 `USER_SETTINGS`) | new |
 
 A voice that does not speak the book's language is still listed, with its `languages`; the voice-switch sheet disables it and shows the warning. `PUT /books/{id}/voices` refuses it with `422`.
@@ -169,7 +169,7 @@ Today the render profile travels in `book.uploaded`, so synthesis would start be
 `PUT /books/{id}/voices`:
 
 ```json
-{"narrator": "vera", "dialogue": "oleg", "emotions": true, "from_segment": null}
+{"narrator": 1, "dialogue": 2, "emotions": true, "from_segment": null}
 ```
 
 - First call: `library` stores the voices, computes the render profile (D15) and writes the event `book.voices_set` (`book_id`, `profile`, `from_segment`). `pipeline` creates `synth` jobs only after it has both the chapter's chunks and a profile.
@@ -223,13 +223,12 @@ sequenceDiagram
 |---|---|---|
 | all | sign-in, token check at the gateway | `auth`, nginx; S5 |
 | Player, Preparation | audio per sentence, `chunk.ready` consumed by `library` | `tts` worker, `library`; S4b |
-| New book, Voice switch | voice catalogue with samples; `book.voices_set`; synth jobs wait for a profile; cancel and requeue on switch | `library`, `pipeline`; D27 |
+| New book, Voice switch | voice samples (5 s each) | `tts` worker; S4b-4 |
 | Library, Preparation, Chapter list | audio counts in `progress` (`segments_ready`, `segments_failed`, `duration_ms`) | `library`; S4b |
 | Player | `GET /audio/{id}` with `X-Accel-Redirect` | `library`, nginx |
 | Player, Chapter list | `segment.wanted` → priority change | `library`, `pipeline` |
 | Player | playback position | `library` (`PLAYBACK_POSITION`) |
 | Player | `emotion` filled | emotion classifier (US-07) |
-| About | `GET /credits` from `TTS_MODEL` | `library` |
 
 ## 8. Decided in the design session
 
