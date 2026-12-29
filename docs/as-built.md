@@ -17,6 +17,7 @@ One section per mechanism, with the names used in the code. Terms (outbox, lease
 | `rabbitmq` | RabbitMQ 4 | exchange `audiobook.events` |
 | `extract`, `annotate` | `audiobook-svc` | workers: each is a loop that asks `pipeline` for jobs of its kind; no port |
 | `migrate` | `audiobook-svc` | runs once at start, applies new SQL files, exits |
+| `tts-test` | `audiobook-svc` | only with `--profile tts-test` (the second phase of `make test-int`): the `tts` worker with the test adapter `tone` (§13); the real worker runs on the host (D22) |
 
 ```mermaid
 flowchart LR
@@ -48,7 +49,8 @@ Start order: `postgres` healthy → `migrate` finished → services. `make up` r
 |---|---|
 | `libs/common/src/ab_common/` | code shared by services and workers: `app.py` (app factory), `config.py` (settings from environment), `log.py`, `events.py`, `storage.py`, `migrate.py`, `worker.py` (worker loop) |
 | `services/<name>/src/ab_<name>/` | one Python package per service; `main.py` creates the app, other files hold its endpoints |
-| `workers/textprep/src/ab_textprep/` | `extract.py` + `epub.py` (worker `extract`), `annotate.py` (worker `annotate`) |
+| `workers/textprep/src/ab_textprep/` | `extract.py` + `epub.py`, `pdf.py`, `docx.py` (worker `extract`), `annotate.py` (worker `annotate`) |
+| `workers/tts/src/ab_tts/` | `worker.py` (worker `tts`, job kind `synth`), `adapters.py` (speech models behind one interface), `encode.py` (AAC files) |
 | `tools/make_test_epub.py`, `make_test_docx.py`, `make_test_pdf.py` | write the small Russian test book (3 chapters, 80 sentences, dialogue) as EPUB, DOCX or PDF; `make_test_pdf.py --indent` uses first-line indents instead of space between paragraphs, `--scan` writes a PDF without text |
 | `db/migrations/<schema>/NNNN_*.sql` | the schema of each service, as numbered SQL files |
 | `deploy/` | `compose.yml`, `nginx/nginx.conf`, `postgres/init.sh`, `.env.example` |
@@ -375,10 +377,12 @@ What they check:
 | `unit/test_openapi.py` | 3.1 → 3.0 rewrite rules; the three documents are valid OpenAPI 3.0, every operation has a tag and a text; `docs/api/` matches the code (§12) |
 | `integration/test_read_api.py` | D28 read side: full answer shape on upload, book with chapter summaries and progress, one chapter, `ETag` → `304` and a new `ETag` after a change, list `ETag`, 404 for another user |
 | `integration/test_flow.py` | the test book as EPUB, DOCX and PDF goes upload → events → `extract` → `analyse` → `annotate` → manifest with 3 chapters and the expected sentences; no `synth` job until the voices are set, then 4 in reading order; a broken EPUB, a damaged DOCX and a scanned PDF end as `failed` after 1 attempt with `failure` = stage + code |
+| `unit/test_tts.py` | `tts` worker: AAC encoding, voice and emotion hint per sentence, runaway rule, one file per sentence, bad sentences fail alone (§13) |
+| `integration/test_audio.py` | marked `tts`, second phase: the test book is voiced by `tts-test`, one file per sentence (§13) |
 | `integration/test_voices.py` | catalogue and credits; choosing voices queues synthesis; voice switch from a sentence and back; voices set before annotation finished; refused choices (`422`, `409`, `404`) |
 | `integration/test_worker_protocol.py` | the test acts as a `tts` worker on the queued `synth` jobs: claim, heartbeat, complete by another worker → 409, wrong result → 422 and the job stays leased, third failure → `failed`, `retry: false` → `failed` at once, expired lease → back in the queue with one more attempt, two claims never return the same job |
 
-`make test-int` does not touch the dev stack. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
+`make test-int` does not touch the dev stack. It runs in two phases: first the tests that act as a worker themselves or check queued jobs, with no `tts` worker running; then it starts `tts-test` and runs the tests marked `tts` (`pytest -m tts`), which need audio to be made. It starts a second compose project, `abtest`, on port 8091 (`TEST_PORT`) with its own database and broker volumes and its own blob directory `data/test-blobs` (the compose file reads the host directory from `BLOB_HOST_DIR`, default `../data/blobs`). After the tests it removes the project and its volumes; `KEEP=1` leaves it running. On a failure it prints the last log lines of the services and workers.
 
 ```mermaid
 flowchart LR
@@ -456,4 +460,22 @@ sequenceDiagram
 ```
 
 Checked 2026-12-29 (`tests/integration/test_voices.py`): no `synth` job before the voices are set; 4 after; the same voices again change nothing; a switch from sentence 5 of chapter 1 cancels 3 queued jobs and queues 3, chapter 0 keeps its job; switching back for the whole book cancels the 3 new ones and queues 3 again; voices set while the chapters are still being annotated give the same 4 jobs.
+
+### The `tts` worker (`workers/tts`)
+
+`python -m ab_tts.worker` is a worker like `extract` and `annotate` (`ab_common.worker`): it claims `synth` jobs for the model codes in `TTS_MODELS` (default `qwen3-tts-1.7b`), so a worker only gets jobs of a model it has. One job is one chunk: up to 30 sentences of one chapter. The worker voices them **one sentence at a time**: the benchmark showed that long inputs make models skip or repeat text, and one file per sentence gives the player the sentence timings without alignment (`gpu_bench/results/REPORT.md` §2, Q6 and Q7).
+
+For each sentence:
+
+1. Voice: the dialogue voice of the profile for a sentence with `is_dialogue`, else the narrator.
+2. Emotion hint: when the profile has `emotions` and the sentence a label other than neutral, an English instruction (`INSTRUCT` in `worker.py`, the form Qwen3-TTS 1.7B follows). Labels are always empty until the emotion classifier exists, so all sentences are read neutrally now.
+3. The adapter makes the samples (`adapters.py`, same shape as `gpu_bench/adapters`, D18).
+4. A clip longer than 2.5 × the time the text needs at a slow pace (0.09 s per character, at least 1.5 s) is a "runaway" (the model goes on making sound; seen with Qwen in the benchmark). A runaway or an error is tried once more; then the sentence is reported as failed and the chunk goes on. Only when no sentence of the chunk could be voiced does the job fail and go back to the queue.
+5. `encode.py` writes AAC, mono, 64 kbit/s, in an MP4 container (`.m4a`) with PyAV, which brings its own FFmpeg. The index of the file is put first (faststart), so a player can start before the whole file has arrived. Key: `books/<book>/audio/<first 16 characters of the profile hash>/<chapter>-<position>.m4a`.
+
+The result is `{"segments": [{"position", "audio_key", "duration_ms"}, …]}`, a failed sentence as `{"position", "failed": true, "error"}`; `pipeline` passes it on in `chunk.ready`.
+
+Adapters: `tone` (test) writes a quiet tone as long as the text would take, a different pitch per voice. It runs in the test stack only, so CI and a PC without a GPU can go through the whole path; it claims jobs of the seeded model `qwen3-tts-1.7b` in its place. The real Qwen3-TTS adapter comes with S4b-4.
+
+Checked 2026-12-29: `tests/unit/test_tts.py` (encoding round trip, voice and hint per sentence, runaway rule, one file per sentence, a failing and a runaway sentence fail alone, a chunk with no voiced sentence fails); `tests/integration/test_audio.py` with `tts-test`: the 4 jobs of the test book end `done` after one attempt, with 80 `.m4a` files.
 

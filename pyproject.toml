@@ -2,7 +2,7 @@
 name = "audiobookapp"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["ab-common", "ab-auth", "ab-library", "ab-pipeline", "ab-textprep"]
+dependencies = ["ab-common", "ab-auth", "ab-library", "ab-pipeline", "ab-textprep", "ab-tts"]
 
 [dependency-groups]
 dev = [
@@ -15,14 +15,17 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["integration: needs the running stack (make test-int)"]
+markers = [
+    "integration: needs the running stack (make test-int)",
+    "tts: needs a tts worker in the stack (second phase of make test-int)",
+]
 addopts = "-ra"
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["libs/*", "services/*", "workers/textprep"]
+members = ["libs/*", "services/*", "workers/textprep", "workers/tts"]
 
 [tool.uv.sources]
 ab-common = { workspace = true }
@@ -30,3 +33,4 @@ ab-auth = { workspace = true }
 ab-library = { workspace = true }
 ab-pipeline = { workspace = true }
 ab-textprep = { workspace = true }
+ab-tts = { workspace = true }

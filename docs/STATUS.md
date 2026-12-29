@@ -1,6 +1,6 @@
 # Status
 
-Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); S4b-2 (`tts` worker on GPU) is next.
+Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `extract` → `analyse` → `annotate` per chapter → text in the manifest); screens drawn and `docs/web-api.md` written (C1, first part); tests and CI in place (T1); PDF and DOCX extracted; read API with `ETag` (D28); books can be deleted; OpenAPI 3.0 docs in `docs/api/`; voices can be chosen (S4b-1); `tts` worker with a test adapter (S4b-2); S4b-3 (`tts` worker on GPU) is next.
 
 ## Ran
 
@@ -19,13 +19,13 @@ Kind: handoff / status. State 2026-12-29: skeleton S1–S4a run (upload → `ext
 | Delete a book | `DELETE /books/{id}`: rows, files and event `book.deleted` → `pipeline` cancels open jobs; 62 unit + 36 integration tests pass (`as-built.md` §4, §8) | `c4d0fb3` |
 | OpenAPI 3.0 (NFR-10) | the three services serve a valid OpenAPI 3.0 document and Swagger UI at `/api/<service>/docs` through the gateway; `docs/api/*.json` written by `make openapi`, checked in CI; every endpoint has a tag, text and answer model; 70 unit + 40 integration tests pass (`as-built.md` §12) | `d6bb552` |
 | PDF paragraphs from the page layout | CI run 50548261154 failed: on Linux (DejaVu Sans) the line-length rules gave 14 sentences instead of 12 in chapter 3; paragraphs now come from indents, gaps and font size; the test book in two layouts and two fonts gives exactly its source paragraphs; 74 unit + 40 integration tests pass, also in a Linux container (`as-built.md` §9) | `4256f99` |
-| S4b-1 voices start synthesis (D27) | voice catalogue (`library/0007`), `GET /voices`, `GET /credits`, `PUT /books/{id}/voices` → `book.voices_set`; `pipeline` makes `synth` jobs only with voices, voice switch cancels and requeues from a sentence; 74 unit + 45 integration tests pass (`as-built.md` §13) | — |
+| S4b-1 voices start synthesis (D27) | voice catalogue (`library/0007`), `GET /voices`, `GET /credits`, `PUT /books/{id}/voices` → `book.voices_set`; `pipeline` makes `synth` jobs only with voices, voice switch cancels and requeues from a sentence; 74 unit + 45 integration tests pass (`as-built.md` §13) | `d85a629` |
+| S4b-2 `tts` worker | `workers/tts`: one AAC file per sentence, voice and emotion hint per sentence, runaway guard; test adapter `tone` in the test stack (`tts-test`); `make test-int` in two phases; 81 unit + 46 integration tests pass (`as-built.md` §13) | — |
 
 ## Next, in order
 
 | Step | Content |
 |---|---|
-| S4b-2 | `workers/tts`: worker program, audio per sentence in AAC, test adapter (tone) in the test stack |
 | S4b-3 | `library` consumes `chunk.ready` / `chunk.failed`; audio in the chapter answer; `GET /audio/{id}` with `X-Accel-Redirect` |
 | S4b-4 | real Qwen3-TTS 1.7B as a host process (D20, D22); needs the model download (owner) and the voice choice (preset or clone) |
 | C1 | rest: a seed book with audio, for the web app to play without the GPU |

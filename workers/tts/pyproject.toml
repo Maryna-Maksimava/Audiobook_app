@@ -1,0 +1,16 @@
+[project]
+name = "ab-tts"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "ab-common",
+    "av>=14",          # PyAV: FFmpeg in the wheel, AAC encoder for the audio files
+    "numpy>=2",
+]
+
+[tool.uv.sources]
+ab-common = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

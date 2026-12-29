@@ -106,6 +106,19 @@ services:
       BLOB_DIR: /data/blobs
     volumes: ["${BLOB_HOST_DIR:-../data/blobs}:/data/blobs"]
 
+  # Test stand-in for the GPU worker (adapter `tone`, ab_tts/adapters.py): only with `--profile tts-test`,
+  # which `make test-int` uses for its second phase. The real worker runs on the host (D22, S4b-4).
+  tts-test:
+    <<: *svc
+    profiles: ["tts-test"]
+    command: python -m ab_tts.worker
+    healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 5s }
+    environment:
+      PIPELINE_URL: http://pipeline:8000
+      BLOB_DIR: /data/blobs
+      TTS_ADAPTER: tone
+    volumes: ["${BLOB_HOST_DIR:-../data/blobs}:/data/blobs"]
+
 networks:
   edge: {}
   internal: {}
